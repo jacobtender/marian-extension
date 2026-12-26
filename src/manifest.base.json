@@ -144,6 +144,7 @@
 		"https://www.anime-planet.com/manga/*",
 		"https://kitsu.app/manga/*",
 		"https://mangadex.org/title/*",
+		"https://api.mangadex.org/*",
 		"https://anilist.co/manga/*",
 
 		"https://torpublishinggroup.com/*",
