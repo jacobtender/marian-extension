@@ -53,6 +53,51 @@
       margin-bottom: 6px;
     }
 
+    .external-links {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid #4d5b71;
+    }
+
+    .external-links h2 {
+      font-size: 13px;
+      margin: 0 0 8px;
+    }
+
+    .external-links div {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .external-links a {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #334155;
+      padding: 6px 9px;
+      border-radius: var(--border-radius);
+      text-decoration: none;
+      overflow-wrap: anywhere;
+    }
+
+    .external-links img {
+      width: 16px;
+      height: 16px;
+      object-fit: contain;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+
+    .external-links img[src$="app.thestorygraph.com.ico"] {
+      background: #f8fafc;
+    }
+
+    .external-links a:hover, .external-links a:focus-visible {
+      background: #475569;
+      text-decoration: underline;
+    }
+
     .warning {
       color: #E9D502;
     }

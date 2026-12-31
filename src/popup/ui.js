@@ -1,9 +1,10 @@
+import { bookUrl, faviconUrl } from "./bookLinks.js";
 import { getInstallSource } from "../shared/installSource.js";
 import { runtime } from "../shared/utils.js";
 import { tryGetDetails } from "./messaging.js";
 import { buildBugReportUrl } from "./bugReport.js";
 import { isAllowedUrl, normalizeUrl } from "../extractors";
-import { setLastFetchedUrl, getLastFetchedUrl, getCurrentTab, SetupSettings, getLocalDateFormat, orderedKeys, normalizeDetails, notifyBackground } from "./utils.js";
+import { getISBN13CheckDigit, setLastFetchedUrl, getLastFetchedUrl, getCurrentTab, SetupSettings, getLocalDateFormat, orderedKeys, normalizeDetails, notifyBackground } from "./utils.js";
 
 const settingsManager = SetupSettings(document.querySelector("#settings"), {
   hyphenateIsbn: {
@@ -73,6 +74,48 @@ function createSpan(parent, text, className, copyValue) {
   parent.appendChild(span);
 }
 
+function renderExternalLinks(container, details) {
+  const section = document.createElement('section');
+  section.className = 'external-links';
+  const heading = document.createElement('h2');
+  heading.textContent = 'External links';
+  const links = document.createElement('div');
+  const seen = new Set();
+
+  function addLink(url, label, title) {
+    if (!url || seen.has(url)) return;
+    seen.add(url);
+    const link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    const icon = document.createElement('img');
+    icon.alt = '';
+    icon.addEventListener('error', () => icon.remove());
+    icon.src = faviconUrl(url);
+    link.append(icon, label);
+    link.title = title;
+    links.appendChild(link);
+  }
+
+  const isbn = details['ISBN-13']?.replaceAll('-', '');
+  if (/^97[89]\d{10}$/.test(isbn) && getISBN13CheckDigit(isbn) === isbn.at(-1)) {
+    addLink('https://hardcover.app/search?q=' + isbn, 'Hardcover', 'Search Hardcover by ISBN');
+  }
+  addLink(bookUrl('ASIN', details.ASIN), 'Amazon', 'Open on Amazon');
+  for (const [source, values] of Object.entries(details.Mappings ?? {})) {
+    const ids = [...new Set([values].flat().map(String))];
+    for (const id of ids) {
+      const label = ids.length > 1 ? `${source} · ${id}` : source;
+      addLink(bookUrl(source, id), label, `Open ${source} ${id}`);
+    }
+  }
+  if (links.childElementCount) {
+    section.append(heading, links);
+    container.appendChild(section);
+  }
+}
+
 function renderRow(container, key, value) {
   const div = document.createElement('div');
   div.className = 'row';
@@ -109,10 +152,8 @@ function renderRow(container, key, value) {
   } else if (isMappings) {
     const flatList = [];
     Object.entries(value).forEach(([source, ids]) => {
-      if (Array.isArray(ids)) {
-        ids.forEach(id => flatList.push({ id, source }));
-      } else {
-        flatList.push({ id, source });
+      for (const id of [ids].flat()) {
+        if (id != null && id !== '') flatList.push({ id: String(id), source });
       }
     });
 
@@ -340,6 +381,7 @@ function renderDetailsWithSettings(details, settings = {}) {
     if (filteredKeys.includes(key) || rendered.has(key)) return;
     renderRow(container, key, value);
   });
+  renderExternalLinks(container, details);
 }
 
 export function showStatus(message, options = {}) {
