@@ -1,4 +1,4 @@
-import { getHardcoverEditTarget } from "../shared/hardcover.js";
+import { getHardcoverEditTarget, isExistingEditionEditUrl } from "../shared/hardcover.js";
 
 const DEBUG_FIELDS = false;
 const DEBUG_PUBLISHER = false;
@@ -284,6 +284,11 @@ function existingValueStatus(control, field, desired) {
     : getNormalizedControlValue(control);
   if (!current) return null;
   const expected = control.type === "date" ? formatDateForInput(desired) : String(desired);
+  if (field.label === "Reading Format" && matchesReadingFormatOption(current, expected)) return "unchanged";
+  if (field.label === "ISBN-10" || field.label === "ISBN-13") {
+    const compact = isbn => normalizeSpace(isbn).replace(/[-\s]/g, "");
+    if (compact(current) === compact(expected)) return "unchanged";
+  }
   if (normalizeSpace(current) === normalizeSpace(expected)) return "unchanged";
   return field.overwriteExisting ? null : "conflicts";
 }
@@ -315,9 +320,14 @@ function findButtonByText(root, buttonText) {
   ) || null;
 }
 
+function isBlocked(control) {
+  return control && (control.disabled || control.readOnly || control.matches?.(':disabled')
+    || control.closest('[aria-disabled="true"], [aria-readonly="true"], [inert]'));
+}
+
 function isInteractableElement(element) {
   if (!element) return false;
-  if (element.disabled) return false;
+  if (isBlocked(element)) return false;
   if (element.type === "hidden") return false;
 
   const style = window.getComputedStyle(element);
@@ -597,30 +607,29 @@ function matchesReadingFormatOption(optionText, desiredValue) {
 }
 
 async function setListboxValue(control, desiredValue) {
-  const normalizedDesired = normalizeSpace(desiredValue);
-  triggerPointerClick(control);
-  await wait();
-
-  const listboxId = control.getAttribute("aria-controls");
-  const listbox = (listboxId ? document.getElementById(listboxId) : null)
-    || Array.from(document.querySelectorAll('[role="listbox"]')).find((el) => el.getAttribute("aria-labelledby") === control.id)
-    || null;
-  const options = Array.from((listbox || document).querySelectorAll('[role="option"]'));
-  const match = options.find((option) => matchesReadingFormatOption(option.textContent || "", normalizedDesired));
-  if (!match) return false;
-
-  triggerPointerClick(match);
-  await wait();
-  return true;
+  if (control.getAttribute("aria-expanded") !== "true") triggerPointerClick(control);
+  const findOption = () => {
+    const list = document.getElementById(control.getAttribute("aria-controls"));
+    const options = Array.from(list?.querySelectorAll('[role="option"]') ?? []);
+    return options.find(option => normalizeSpace(option.textContent) === normalizeSpace(desiredValue))
+      || options.find(option => matchesReadingFormatOption(option.textContent, desiredValue));
+  };
+  if (!await waitFor(findOption)) {
+    triggerKeyboardEvent(document.activeElement || control, "Escape");
+    return false;
+  }
+  triggerPointerClick(findOption());
+  return waitFor(() => matchesReadingFormatOption(getButtonDisplayText(control), desiredValue));
 }
 
 async function setSearchableListboxValue(control, desiredValue) {
   const desired = normalizeSpace(desiredValue);
-  control.click();
   const popup = () => document.getElementById(control.getAttribute("aria-controls"))
     || Array.from(document.querySelectorAll('[role="listbox"]')).find(el =>
       control.id && el.getAttribute("aria-labelledby") === control.id);
-  await waitFor(() => popup()?.querySelector('[role="option"], input'));
+  const ready = () => popup()?.querySelector('[role="option"], input');
+  if (!ready() && control.getAttribute("aria-expanded") !== "true") control.click();
+  await waitFor(ready);
   const panel = popup();
   if (!panel) return false;
 
@@ -775,7 +784,10 @@ async function fillField(field, details, report, usedControls) {
       return;
     }
   }
-  if (field.label === "Series" && !details.Series && details["Series Place"] == null) return;
+  if (field.label === "Series") {
+    if (details.Series) await fillBookSeries(details, field, report);
+    return;
+  }
   if (typeof field.customHandler === "function") {
     const success = await field.customHandler(details, field, usedControls);
     if (success) {
@@ -798,6 +810,24 @@ async function fillField(field, details, report, usedControls) {
     }
   }
 
+  const container = field.sectionLabel ? findSectionByLabelText(field.sectionLabel) : document;
+  const candidate = container?.querySelector(field.selector);
+  if (isBlocked(candidate)) {
+    const status = existingValueStatus(candidate, field, value);
+    report[status || "blocked"].push(field.label);
+    return;
+  }
+  // Hardcover only mounts page count or duration for compatible reading formats.
+  if (!candidate && (field.label === "Listening Length Seconds" || field.label === "Pages")) {
+    const format = findSectionByLabelText("Reading Format")?.querySelector('button[aria-haspopup="listbox"]');
+    const selected = format && getButtonDisplayText(format);
+    if (selected && matchesReadingFormatOption(selected, "audiobook") !== (field.label === "Listening Length Seconds")) {
+      if (field.label === "Listening Length Seconds") report.formatBlocksDuration = true;
+      report.blocked.push(field.label);
+      return;
+    }
+  }
+
   const control = await findAvailableControl(field, usedControls);
   if (!control) {
     report.missing.push(field.label);
@@ -805,7 +835,13 @@ async function fillField(field, details, report, usedControls) {
   }
   usedControls.add(control);
   const status = existingValueStatus(control, field, value);
-  if (status) {
+  // Some existing audiobooks are classified as physical, hiding the duration input.
+  const correctAudio = field.label === "Reading Format"
+    && isExistingEditionEditUrl(window.location.href)
+    && normalizeSpace(value) === "audiobook"
+    && getButtonDisplayText(control) === "physical book"
+    && normalizeSpace(document.querySelector("#field-edition-format")?.value) === "audiobook";
+  if (status && !correctAudio) {
     report[status].push(field.label);
     return;
   }
@@ -840,15 +876,29 @@ function getContributors(details) {
     });
 }
 
+// With multiple roles the Remove buttons identify individual credits.
+// The reorder handle still identifies the contributor.
+function contributorRow(section, name) {
+  const desired = normalizeSpace(name);
+  return [...section.querySelectorAll("li")].find(row => {
+    const handle = row.querySelector('button[aria-label^="Reorder "]');
+    if (handle) {
+      const label = normalizeSpace(handle.getAttribute("aria-label"));
+      return label.replace(/, currently [0-9]+$/, "") === "reorder " + desired;
+    }
+    const remove = row.querySelector('button[aria-label^="Remove "]');
+    return normalizeSpace(remove?.getAttribute("aria-label")) === "remove " + desired;
+  });
+}
+
 function sectionHasContributor(section, contributor) {
   const desiredName = normalizeSpace(contributor.name);
   const desiredRole = normalizeSpace(contributor.role || "Author");
-  for (const row of section.querySelectorAll("li")) {
-    const remove = row.querySelector('button[aria-label^="Remove "]');
-    if (normalizeSpace(remove?.getAttribute("aria-label")) !== "remove " + desiredName) continue;
+  const row = contributorRow(section, contributor.name);
+  if (row) {
     const roles = row.querySelectorAll('button[aria-label^="Contributor role:"]');
-    if ([...roles].some(button => normalizeSpace(button.getAttribute("aria-label"))
-      .split(". click")[0] === "contributor role: " + desiredRole)) return true;
+    return [...roles].some(button => normalizeSpace(button.getAttribute("aria-label"))
+      .split(". click")[0] === "contributor role: " + desiredRole);
   }
 
   const rows = Array.from(section.querySelectorAll(".flex.flex-row.gap-4.mt-4"));
@@ -870,49 +920,65 @@ function sectionHasContributor(section, contributor) {
 }
 
 async function fillContributors(details, field) {
+  const section = () => findSectionByLabelText(field.sectionLabel);
   const contributors = getContributors(details);
-  if (contributors.length === 0) return false;
+  for (const person of contributors) {
+    if (!section()) return false;
+    if (sectionHasContributor(section(), person)) continue;
 
-  let addedCount = 0;
-  for (const contributor of contributors) {
-    const section = findSectionByLabelText(field.sectionLabel);
-    if (!section || sectionHasContributor(section, contributor)) continue;
-
-    const control = await findAvailableControl(field, new Set());
-    if (!control) continue;
-
-    const contributorField = {
-      ...field,
-      commitCheck: (refreshedSection, desired) => normalizeSpace(refreshedSection.textContent || "").includes(desired)
-    };
-
-    const added = await setComboboxValue(control, contributor.name, contributorField);
-    if (!added) continue;
-
-    const desiredRole = contributor.role || "Author";
-    if (normalizeSpace(desiredRole) !== "author") {
-      const refreshedSection = findSectionByLabelText(field.sectionLabel);
-      const row = [...refreshedSection.querySelectorAll("li")].findLast(item =>
-        normalizeSpace(item.querySelector('[aria-label^="Remove "]')?.getAttribute("aria-label"))
-          === "remove " + normalizeSpace(contributor.name));
-      const roleButton = row?.querySelector('button[aria-label^="Contributor role:"]')
-        || [...refreshedSection.querySelectorAll('button[aria-haspopup="listbox"]')].at(-1);
-      if (!roleButton) continue;
-      const roleSet = roleButton.getAttribute("aria-haspopup") === "dialog"
-        ? await setSearchableListboxValue(roleButton, desiredRole)
-        : await setButtonListboxValue(roleButton, desiredRole);
-      if (!roleSet) continue;
+    const row = () => contributorRow(section(), person.name);
+    const existing = row();
+    if (!existing) {
+      const previous = section().querySelector(field.selector);
+      const control = await findAvailableControl(field, new Set());
+      if (!control || (previous && control.value.trim())) continue;
+      const added = await setComboboxValue(control, person.name, {
+        ...field,
+        commitCheck: refreshed => !!contributorRow(refreshed, person.name)
+          || sectionHasContributor(refreshed, person)
+      });
+      if (!added && !previous && control.isConnected) {
+        triggerKeyboardEvent(control, "Escape");
+        findButtonByText(section(), "Cancel")?.click();
+      }
+      if (!added || sectionHasContributor(section(), person)) continue;
     }
-    addedCount += 1;
-  }
 
-  return addedCount > 0;
+    const emptyRole = () => row()?.querySelector('button[aria-label="Choose a role"]');
+    if (existing && !emptyRole()) {
+      const addRole = findButtonByText(existing, "Add role");
+      if (!addRole || isBlocked(addRole)) continue;
+      addRole.click();
+      await waitFor(emptyRole);
+      // New role slots may open their picker automatically after mounting.
+      await waitFor(() => emptyRole()?.getAttribute("aria-expanded") === "true", 250);
+    }
+
+    // Never replace a role that was on the form before this fill.
+    const button = emptyRole() || (!existing && row()?.querySelector('button[aria-label^="Contributor role:"]'));
+    if (!button) continue;
+    if (button.getAttribute("aria-haspopup") === "dialog") {
+      await setSearchableListboxValue(button, person.role);
+      // A re-render can replace the new slot before its dialog opens.
+      const pending = emptyRole();
+      if (pending && pending.getAttribute("aria-expanded") !== "true" && !sectionHasContributor(section(), person)) {
+        await setSearchableListboxValue(pending, person.role);
+      }
+    } else {
+      await setButtonListboxValue(button, person.role);
+    }
+    const committed = await waitFor(() => sectionHasContributor(section(), person));
+    if (!committed && button.getAttribute("aria-expanded") === "true") {
+      const dialog = document.getElementById(button.getAttribute("aria-controls"));
+      triggerKeyboardEvent(dialog?.querySelector("input") || button, "Escape");
+    }
+  }
+  return contributors.every(person => sectionHasContributor(section(), person));
 }
 
-async function fillBookSeries(details, field) {
+async function findOrAddSeries(details, field) {
   const desiredSeries = String(details.Series || "").trim();
-  const desiredPlace = details["Series Place"];
-  if (!desiredSeries && (desiredPlace == null || desiredPlace === "")) return false;
+  if (!desiredSeries) return null;
 
   let section = findSectionByLabelText(field.sectionLabel);
   if (!section) return false;
@@ -928,58 +994,150 @@ async function fillBookSeries(details, field) {
 
   let matchingRow = findMatchingRow();
 
-  if (!matchingRow && desiredSeries) {
-    const addButton = findButtonByText(section, field.activateButtonText);
-    if (addButton) {
-      addButton.click();
-      await wait(150);
-    }
-
-    await waitFor(() => {
-      section = findSectionByLabelText(field.sectionLabel);
-      return !!section?.querySelector(field.selector);
-    }, 1500, 75);
-
-    section = findSectionByLabelText(field.sectionLabel);
-    const control = section?.querySelector(field.selector) || document.querySelector(field.selector);
-    if (!control) return false;
-
-    const added = await setComboboxValue(control, desiredSeries, {
-      ...field,
-      label: "Series",
-      comboboxStrategy: "matched-option-enter",
-      commitCheck: (refreshedSection, desired) => normalizeSpace(refreshedSection.textContent || "").includes(desired)
-    });
-    if (!added) return false;
-
-    await waitFor(() => {
-      section = findSectionByLabelText(field.sectionLabel);
-      return !!findMatchingRow();
-    }, 1500, 75);
-
-    section = findSectionByLabelText(field.sectionLabel);
-    matchingRow = findMatchingRow();
+  if (matchingRow) return { row: matchingRow, added: false };
+  const addButton = findButtonByText(section, field.activateButtonText);
+  if (addButton) {
+    addButton.click();
+    await wait(150);
   }
 
-  if (!matchingRow) return false;
+  await waitFor(() => {
+    section = findSectionByLabelText(field.sectionLabel);
+    return !!section?.querySelector(field.selector);
+  }, 1500, 75);
 
-  let success = !!desiredSeries;
-  if (desiredPlace != null && desiredPlace !== "") {
-    const textInput = matchingRow.querySelector('input[id^="series-details-"]');
-    const numberInput = matchingRow.querySelector('input[id^="series-position-"]');
-    const placeText = String(desiredPlace).trim();
+  section = findSectionByLabelText(field.sectionLabel);
+  const control = section?.querySelector(field.selector) || document.querySelector(field.selector);
+  if (!control) return false;
 
-    if (textInput) {
-      success = await setControlValueWithRetry(textInput, placeText, 3, "Series");
-    }
+  const added = await setComboboxValue(control, desiredSeries, {
+    ...field,
+    label: "Series",
+    comboboxStrategy: "matched-option-enter",
+    commitCheck: (refreshedSection, desired) => normalizeSpace(refreshedSection.textContent || "").includes(desired)
+  });
+  if (!added) return false;
 
-    if (numberInput && /^\d+$/.test(placeText)) {
-      const numericSuccess = await setControlValueWithRetry(numberInput, placeText, 3, "Series");
-      success = success || numericSuccess;
-    }
+  await waitFor(() => {
+    section = findSectionByLabelText(field.sectionLabel);
+    return !!findMatchingRow();
+  }, 1500, 75);
+
+  section = findSectionByLabelText(field.sectionLabel);
+  matchingRow = findMatchingRow();
+  return matchingRow ? { row: matchingRow, added: true } : null;
+}
+
+async function fillBookSeries(details, field, report) {
+  const match = await findOrAddSeries(details, field);
+  if (!match) {
+    report.missing.push("Series");
+    return;
+  }
+  report[match.added ? "filled" : "unchanged"].push("Series");
+
+  const place = String(details["Series Place"] ?? "").trim();
+  if (!place) return;
+  const controls = [
+    match.row.querySelector('input[id^="series-details-"]'),
+    /^\d+$/.test(place) && match.row.querySelector('input[id^="series-position-"]')
+  ].filter(Boolean);
+  if (!controls.length) {
+    report.missing.push("Series Place");
+    return;
   }
 
-  return success;
+  let changed = false;
+  for (const input of controls) {
+    if (input.value.trim() === place) continue;
+    if (!await setControlValueWithRetry(input, place, 3, "Series Place")) {
+      report.missing.push("Series Place");
+      return;
+    }
+    changed = true;
+  }
+  report[changed ? "filled" : "unchanged"].push("Series Place");
+}
+
+async function chooseMappingOption(button, matches) {
+  if (button.getAttribute("aria-expanded") !== "true") {
+    if (button.getAttribute("role") === "combobox") triggerKeyboardEvent(button, "ArrowDown");
+    else button.click();
+  }
+  const option = () => {
+    const menu = document.getElementById(button.getAttribute("aria-controls"));
+    return Array.from(menu?.querySelectorAll('[role="option"]') ?? [])
+      .find(el => matches(el.textContent.trim()));
+  };
+  if (!await waitFor(option)) {
+    triggerKeyboardEvent(document.activeElement || button, "Escape");
+    return false;
+  }
+  option().click();
+  return true;
+}
+
+// Hardcover has a separate Create action for mappings. Leave it to the librarian.
+async function prepareAudibleMapping(ids, report) {
+  const values = [...new Set([ids].flat().filter(Boolean))];
+  if (!values.length) return;
+  const field = "Audible mapping";
+  const match = /^([A-Z0-9]{10}):([a-z]{2})$/i.exec(values[0]);
+  if (!match || values.length !== 1) return report.blocked.push(field);
+  const asin = match[1].toUpperCase();
+  const region = "(" + match[2].toUpperCase() + ")";
+  const section = findSectionByLabelText("External Mappings");
+  if (!section) return report.missing.push(field);
+
+  const existing = section.innerText.split("\n").filter(line => /^audible\s*:/i.test(line.trim()));
+  if (existing.length) {
+    const same = existing.some(line => line.replace(/^\s*audible\s*:\s*/i, "").trim().toUpperCase() === values[0].toUpperCase());
+    return report[same ? "unchanged" : "conflicts"].push(field);
+  }
+
+  const platform = () => section.querySelector('button[aria-haspopup="listbox"]');
+  const input = () => section.querySelector('input[type="text"]');
+  const market = () => section.querySelector('button[role="combobox"]');
+  const add = findButtonByText(section, "Add mapping");
+  if (add) {
+    if (isBlocked(add)) return report.blocked.push(field);
+    add.click();
+    await waitFor(platform);
+  }
+  const picker = platform();
+  if (!picker) return report.missing.push(field);
+  if (isBlocked(picker) || isBlocked(input())) return report.blocked.push(field);
+  const selected = normalizeSpace(picker.textContent);
+  if (selected === "platform" && !input()?.value.trim()) {
+    const found = await chooseMappingOption(picker, label => normalizeSpace(label) === "audible");
+    if (!found) return report.missing.push(field);
+    await waitFor(market);
+  } else if (selected !== "audible") {
+    return report.conflicts.push(field);
+  }
+
+  const button = market();
+  if (!button || !input()) return report.missing.push(field);
+  const correctRegion = () => market()?.textContent.trim().endsWith(region);
+  if (input().value.trim()) {
+    const same = input().value.trim().toUpperCase() === asin && correctRegion();
+    if (same) report.mappingPrepared = true;
+    return report[same ? "unchanged" : "conflicts"].push(field);
+  }
+  if (!add && !correctRegion() && selected === "audible") return report.conflicts.push(field);
+  if (isBlocked(input()) || isBlocked(button)) return report.blocked.push(field);
+  if (!correctRegion()) {
+    const found = await chooseMappingOption(button, label => label.endsWith(region));
+    if (!found) return report.blocked.push(field);
+    if (!await waitFor(correctRegion)) return report.missing.push(field);
+  }
+
+  setControlValue(input(), asin);
+  if (!await waitFor(() => input()?.value === asin && correctRegion() && findButtonByText(section, "Create"))) {
+    return report.missing.push(field);
+  }
+  report.mappingPrepared = true;
+  report.filled.push(field);
 }
 
 function getBookFields() {
@@ -993,7 +1151,6 @@ function getBookFields() {
       sectionLabel: "Series",
       selector: 'input[role="combobox"]',
       activateButtonText: "Add another series",
-      customHandler: fillBookSeries,
       keywords: ["series"],
       overwriteExisting: true
     },
@@ -1079,7 +1236,7 @@ function getEditionFields() {
 
 /**
  * @param {Record<string, any>} details
- * @returns {Promise<{target: string, filled: string[], unchanged: string[], conflicts: string[], missing: string[], isbnInUse?: boolean}>}
+ * @returns {Promise<{target: string, filled: string[], unchanged: string[], conflicts: string[], blocked: string[], missing: string[], isbnInUse?: boolean, mappingPrepared?: boolean}>}
  */
 export async function fillHardcoverForm(details) {
   const target = getHardcoverEditTarget(window.location.href);
@@ -1087,15 +1244,29 @@ export async function fillHardcoverForm(details) {
     throw new Error("This is not a supported Hardcover edit page.");
   }
 
-  const report = { target, filled: [], unchanged: [], conflicts: [], missing: [] };
+  const report = { target, filled: [], unchanged: [], conflicts: [], blocked: [], missing: [] };
   const fields = target === "book" ? getBookFields() : getEditionFields();
   const usedControls = new Set();
 
   for (const field of fields) {
-    await fillField(field, details, report, usedControls);
+    try {
+      await fillField(field, details, report, usedControls);
+    } catch (error) {
+      console.warn("Marian could not fill", field.label, error);
+      report.missing.push(field.label);
+    }
   }
 
-  if (!report.filled.length && !report.unchanged.length && !report.conflicts.length && !report.missing.length) {
+  if (isExistingEditionEditUrl(window.location.href) && details.Mappings?.Audible) {
+    try {
+      await prepareAudibleMapping(details.Mappings.Audible, report);
+    } catch (error) {
+      console.warn("Marian could not prepare Audible mapping", error);
+      report.missing.push("Audible mapping");
+    }
+  }
+
+  if (!report.filled.length && !report.unchanged.length && !report.conflicts.length && !report.blocked.length && !report.missing.length) {
     throw new Error(`No matching ${target} form fields were found on this page.`);
   }
 

@@ -1,3 +1,4 @@
+import { isHardcoverEditUrl } from "../shared/hardcover.js";
 import { getExtractor } from "../extractors/index.js";
 import { showStatus } from "./ui.js";
 
@@ -192,68 +193,41 @@ Please <a href="${issueUrl}" target="_blank" rel="noopener noreferrer">report</a
   });
 }
 
-export async function fillHardcoverFormInTab(tab, details, retries = 6, delay = 250) {
-  if (!tab?.id) {
-    throw new Error("No active tab found.");
+export async function fillHardcoverFormInTab(tab, details) {
+  if (!tab?.id) throw new Error("No active tab found.");
+  const ready = await waitForTabToComplete(tab.id);
+  if (ready.url !== tab.url || !isHardcoverEditUrl(ready.url)) {
+    throw new Error("The Hardcover page changed. Please try again.");
   }
 
-  async function attempt(remaining) {
-    tab = await waitForTabToComplete(tab.id);
-
-    const pingResp = await chrome.tabs.sendMessage(tab.id, 'ping_content').catch(() => undefined);
-    const pingFail = chrome.runtime.lastError || pingResp !== 'pong';
-
-    if (pingFail) {
-      try {
-        await chrome.scripting.executeScript({
-          target: { tabId: tab.id },
-          files: ['content.js']
-        });
-      } catch (e) {
-        const error = chrome.runtime.lastError || e;
-        if (isMissingHostPermissionError(error)) {
-          const hasPerms = await hasHostPermissionForUrl(tab.url);
-          const origin = getOriginPattern(tab.url);
-
-          if (!hasPerms && origin) {
-            throw new Error(`MISSING_PERMISSION:${origin}`);
-          }
-
-          if (remaining > 0) {
-            await new Promise((resolve) => setTimeout(resolve, delay));
-            return attempt(remaining - 1);
-          }
-        }
-
-        throw new Error(error.message ?? String(error));
-      }
-
-      if (remaining <= 0) {
-        throw new Error("Content script did not become available on the Hardcover edit page.");
-      }
-
-      await new Promise((resolve) => setTimeout(resolve, delay));
-      return attempt(remaining - 1);
+  // An open tab may still have an older content script. Load the current
+  // form filler in the extension's isolated world on each explicit fill.
+  const target = { tabId: tab.id };
+  try {
+    await chrome.scripting.executeScript({ target, files: ["hardcoverFill.js"] });
+  } catch (error) {
+    if (isMissingHostPermissionError(error) && !await hasHostPermissionForUrl(tab.url)) {
+      throw new Error("MISSING_PERMISSION:" + getOriginPattern(tab.url));
     }
-
-    return new Promise((resolve, reject) => {
-      chrome.tabs.sendMessage(tab.id, { type: 'fillHardcoverForm', details }, (response) => {
-        if (chrome.runtime.lastError) {
-          reject(new Error(chrome.runtime.lastError.message));
-          return;
-        }
-
-        if (!response?.ok) {
-          reject(new Error(response?.error || 'Failed to fill Hardcover form.'));
-          return;
-        }
-
-        resolve(response);
-      });
-    });
+    throw error;
   }
 
-  return attempt(retries);
+  const [response] = await chrome.scripting.executeScript({
+    target,
+    func: async (url, data) => {
+      if (location.href !== url) return { error: "The Hardcover page changed. Please try again." };
+      try {
+        return { report: await globalThis.marianFillHardcover(data) };
+      } catch (error) {
+        return { error: error.message || String(error) };
+      }
+    },
+    args: [tab.url, details]
+  });
+  if (!response?.result?.report) {
+    throw new Error(response?.result?.error || "Failed to fill Hardcover form.");
+  }
+  return response.result.report;
 }
 
 /**

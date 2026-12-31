@@ -1,4 +1,4 @@
-import { fillSummary } from "./fillSummary.js";
+import { fieldFeedback, fillSummary } from "./fillSummary.js";
 import { bookUrl, faviconUrl, relatedMappings } from "./bookLinks.js";
 import { publisherLink } from "./publisherLinks.js";
 import { getInstallSource } from "../shared/installSource.js";
@@ -146,6 +146,39 @@ async function renderExternalLinks(container, details, autoRelatedIds) {
   }
 }
 
+function fieldLabel(key, compact = false) {
+  const label = document.createElement('span');
+  label.className = compact ? 'label compact-label' : 'label';
+  label.dataset.field = key;
+  label.textContent = (key === 'ASIN' ? 'Amazon ASIN' : key) + (compact ? '' : ':');
+  return label;
+}
+
+// Ignore a late response if the sidebar has switched sources, editions or tabs.
+let fillRevision = 0;
+function clearFillFeedback() {
+  fillRevision++;
+  for (const label of detailsBox()?.querySelectorAll('[data-fill-result]') ?? []) {
+    delete label.dataset.fillResult;
+    label.removeAttribute('title');
+  }
+  const status = statusBox();
+  if (status?.hasAttribute('data-fill-status')) {
+    status.removeAttribute('data-fill-status');
+    status.style.display = 'none';
+  }
+}
+
+function highlightFillResults(result) {
+  const feedback = fieldFeedback(result);
+  for (const label of detailsBox().querySelectorAll('.label[data-field]')) {
+    const entry = feedback.get(label.dataset.field);
+    if (!entry) continue;
+    label.dataset.fillResult = entry.status;
+    label.title = entry.title;
+  }
+}
+
 function renderRow(container, key, value) {
   const div = document.createElement('div');
   div.className = 'row';
@@ -153,11 +186,7 @@ function renderRow(container, key, value) {
   const addText = (text) => div.appendChild(document.createTextNode(text));
   const addSpan = (text, className, copyValue) => createSpan(div, text, className, copyValue);
 
-  // Label
-  const label = document.createElement('span');
-  label.className = 'label';
-  label.textContent = key === 'ASIN' ? 'Amazon ASIN:' : `${key}:`;
-  div.appendChild(label);
+  div.appendChild(fieldLabel(key));
   addText(' ');
 
   // Data
@@ -300,6 +329,7 @@ export async function renderDetails(details, tabId) {
 }
 
 function renderDetailsWithSettings(details, settings, container) {
+  clearFillFeedback();
   details = normalizeDetails(details, settings, false);
   console.log('[Extension] Rendering details:', details);
   console.log('[Extension] Rendering settings:', settings);
@@ -348,7 +378,7 @@ function renderDetailsWithSettings(details, settings, container) {
   imgWrapper.style.position = 'relative';
   imgWrapper.style.maxWidth = '100px';
 
-  imgWrapper.appendChild(img);
+  imgWrapper.append(fieldLabel('Cover', true), img);
 
   if (details.imgScore && typeof details.imgScore === 'number') {
     const label = document.createElement('span');
@@ -381,11 +411,7 @@ function renderDetailsWithSettings(details, settings, container) {
     const titleDiv = document.createElement('div');
     titleDiv.className = 'row';
 
-    const titleLabel = document.createElement('span');
-    titleLabel.className = 'label';
-    titleLabel.textContent = 'Title:';
-
-    titleDiv.appendChild(document.createTextNode(' '));
+    titleDiv.appendChild(fieldLabel('Title', true));
     createSpan(titleDiv, details.Title, "value title");
 
     textWrapper.appendChild(titleDiv);
@@ -395,11 +421,7 @@ function renderDetailsWithSettings(details, settings, container) {
     const descDiv = document.createElement('div');
     descDiv.className = 'row';
 
-    const descLabel = document.createElement('span');
-    descLabel.className = 'label';
-    descLabel.textContent = 'Description:';
-
-    descDiv.appendChild(document.createTextNode(' '));
+    descDiv.appendChild(fieldLabel('Description', true));
     createSpan(descDiv, details.Description, "value description");
 
     textWrapper.appendChild(descDiv);
@@ -463,6 +485,7 @@ export function showStatus(message, options = {}) {
   const detailsEl = detailsBox();
   if (!statusEl || !detailsEl) return;
   const { preserveDetails = false } = options;
+  if (!preserveDetails) clearFillFeedback();
   statusEl.style.display = 'block';
   statusEl.innerHTML = message;
   if (!preserveDetails) {
@@ -551,6 +574,8 @@ export function addFillHardcoverButton() {
   btn.addEventListener('click', async () => {
     if (btn.disabled || detailsBox()?.querySelector('.format-picker select:disabled')) return;
 
+    clearFillFeedback();
+    const revision = fillRevision;
     const details = getLastFetchedDetails();
     if (!details) {
       showStatus("Check out details from a supported source page before filling a Hardcover form.");
@@ -558,17 +583,22 @@ export function addFillHardcoverButton() {
     }
 
     const tab = await getCurrentTab();
-    if (!isHardcoverEditUrl(tab?.url)) return;
+    if (revision !== fillRevision || !isHardcoverEditUrl(tab?.url)) return;
     btn.disabled = true;
+    statusBox().dataset.fillStatus = "";
     showStatus("Filling Hardcover form...", { preserveDetails: true });
 
     try {
       // HTML date controls require ISO dates regardless of the sidebar display preference.
       const settings = { ...await settingsManager.get(), dateFormat: "ymd" };
       const result = await fillHardcoverFormInTab(tab, normalizeDetails(details, settings, false));
-      showStatus("", { preserveDetails: true });
-      statusBox().textContent = fillSummary(result);
+      if (revision !== fillRevision) return;
+      highlightFillResults(result);
+      const message = fillSummary(result);
+      statusBox().textContent = message;
+      if (!message) showDetails();
     } catch (err) {
+      if (revision !== fillRevision) return;
       const message = err?.message || String(err);
       if (message.startsWith('MISSING_PERMISSION:')) {
         const origin = message.split('MISSING_PERMISSION:')[1];
@@ -661,6 +691,7 @@ export function updateRefreshButtonForUrl(url) {
 }
 
 export function updateFillHardcoverButtonForUrl(url) {
+  clearFillFeedback();
   const btn = document.getElementById('fill-hardcover-button');
   const statusEl = statusBox();
   if (!btn) return;
