@@ -58,3 +58,50 @@ export function bookUrl(source, value) {
     }
   }
 }
+
+async function fetchMappings(isbn) {
+  const response = await fetch(`https://openlibrary.org/isbn/${isbn}.json`, {
+    credentials: 'omit', signal: AbortSignal.timeout(8000)
+  });
+  if (response.status === 404) return {};
+  if (!response.ok) throw new Error(`Open Library returned ${response.status}`);
+  const data = await response.json();
+  if (!data.isbn_13?.some(id => String(id).replaceAll('-', '') === isbn)) return {};
+
+  return {
+    'Open Library Edition': [data.key],
+    'Open Library Work': data.works?.map(work => work.key),
+    'Goodreads': data.identifiers?.goodreads,
+    'Google Books': data.identifiers?.google,
+    'LibraryThing': data.identifiers?.librarything,
+    'OCLC/WorldCat': data.oclc_numbers,
+  };
+}
+
+// Cache in-flight and completed lookups only for the lifetime of this sidebar.
+const lookups = new Map();
+
+export async function relatedMappings(isbn, existing = {}) {
+  if (!/^97[89]\d{10}$/.test(isbn)) return {};
+  if (!lookups.has(isbn)) {
+    if (lookups.size >= 50) lookups.delete(lookups.keys().next().value);
+    const request = fetchMappings(isbn).catch(error => {
+      lookups.delete(isbn);
+      throw error;
+    });
+    lookups.set(isbn, request);
+  }
+  const candidates = await lookups.get(isbn);
+  const result = {};
+  for (const [source, ids] of Object.entries(candidates)) {
+    if (!Array.isArray(ids)) continue;
+    const known = new Set([existing?.[source]].flat().map(id => bookUrl(source, id)));
+    for (const id of ids) {
+      const url = bookUrl(source, id);
+      if (!url || known.has(url)) continue;
+      known.add(url);
+      (result[source] ??= []).push(String(id));
+    }
+  }
+  return result;
+}

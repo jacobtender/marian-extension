@@ -1,0 +1,44 @@
+[
+  {
+    "name": "Penguin Random House",
+    "imprints": [
+      "Penguin Random House Audio",
+      "Random House",
+      "Random House Audio",
+      "Penguin Books",
+      "Penguin Books Audio",
+      "Penguin Press",
+      "Penguin Press Audio",
+      "Penguin Classics",
+      "Penguin Classics Audio",
+      "Penguin Audio",
+      "Knopf",
+      "Knopf Audio",
+      "Alfred A. Knopf",
+      "Alfred A. Knopf Audio",
+      "Vintage Books",
+      "Vintage Books Audio",
+      "Del Rey",
+      "Del Rey Audio",
+      "Bantam Books",
+      "Bantam Books Audio",
+      "Crown",
+      "Crown Audio"
+    ],
+    "searchUrl": "https://www.penguinrandomhouse.com/search/books/?q={title}",
+    "favicon": "www.penguinrandomhouse.com.ico"
+  },
+  {
+    "name": "HarperCollins",
+    "imprints": [
+      "HarperCollins Publishers",
+      "HarperAudio",
+      "Harper Perennial",
+      "Harper Voyager",
+      "William Morrow",
+      "Avon Books"
+    ],
+    "searchUrl": "https://www.harpercollins.com/search?q={title}",
+    "favicon": "www.harpercollins.com.png"
+  }
+]

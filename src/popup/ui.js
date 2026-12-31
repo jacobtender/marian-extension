@@ -1,4 +1,5 @@
-import { bookUrl, faviconUrl } from "./bookLinks.js";
+import { bookUrl, faviconUrl, relatedMappings } from "./bookLinks.js";
+import { publisherLink } from "./publisherLinks.js";
 import { getInstallSource } from "../shared/installSource.js";
 import { runtime } from "../shared/utils.js";
 import { tryGetDetails } from "./messaging.js";
@@ -23,6 +24,7 @@ const settingsManager = SetupSettings(document.querySelector("#settings"), {
     }
   },
   filterNonHardcover: { type: "toggle", label: "Filter out non-Hardcover fields", default: false },
+  autoRelatedIds: { type: "toggle", label: "Look up ISBNs on Open Library automatically", default: true },
   keepFields: { type: "toggle", label: "Always display non-present Hardcover fields", default: false },
 });
 
@@ -74,7 +76,7 @@ function createSpan(parent, text, className, copyValue) {
   parent.appendChild(span);
 }
 
-function renderExternalLinks(container, details) {
+async function renderExternalLinks(container, details, autoRelatedIds) {
   const section = document.createElement('section');
   section.className = 'external-links';
   const heading = document.createElement('h2');
@@ -82,7 +84,7 @@ function renderExternalLinks(container, details) {
   const links = document.createElement('div');
   const seen = new Set();
 
-  function addLink(url, label, title) {
+  function addLink(url, label, title, iconPath) {
     if (!url || seen.has(url)) return;
     seen.add(url);
     const link = document.createElement('a');
@@ -92,27 +94,51 @@ function renderExternalLinks(container, details) {
     const icon = document.createElement('img');
     icon.alt = '';
     icon.addEventListener('error', () => icon.remove());
-    icon.src = faviconUrl(url);
+    icon.src = iconPath ?? faviconUrl(url);
     link.append(icon, label);
     link.title = title;
     links.appendChild(link);
   }
 
   const isbn = details['ISBN-13']?.replaceAll('-', '');
-  if (/^97[89]\d{10}$/.test(isbn) && getISBN13CheckDigit(isbn) === isbn.at(-1)) {
+  const validIsbn = /^97[89]\d{10}$/.test(isbn) && getISBN13CheckDigit(isbn) === isbn.at(-1);
+  if (validIsbn) {
     addLink('https://hardcover.app/search?q=' + isbn, 'Hardcover', 'Search Hardcover by ISBN');
   }
   addLink(bookUrl('ASIN', details.ASIN), 'Amazon', 'Open on Amazon');
-  for (const [source, values] of Object.entries(details.Mappings ?? {})) {
-    const ids = [...new Set([values].flat().map(String))];
-    for (const id of ids) {
-      const label = ids.length > 1 ? `${source} · ${id}` : source;
-      addLink(bookUrl(source, id), label, `Open ${source} ${id}`);
+  function addMappings(mappings, related = false) {
+    for (const [source, values] of Object.entries(mappings ?? {})) {
+      const ids = [...new Set([values].flat().map(String))];
+      for (const id of ids) {
+        const label = ids.length > 1 || (related && details.Mappings?.[source]) ? `${source} · ${id}` : source;
+        addLink(bookUrl(source, id), label, `Open ${source} ${id}`);
+      }
     }
   }
-  if (links.childElementCount) {
-    section.append(heading, links);
-    container.appendChild(section);
+  addMappings(details.Mappings);
+  const publisher = publisherLink(details, validIsbn && !details['ISBN-mismatch'] ? isbn : undefined);
+  if (publisher) addLink(publisher.url, 'Publisher', `Search ${details.Publisher}`, publisher.icon);
+  if (!links.childElementCount) return;
+  section.append(heading, links);
+  container.appendChild(section);
+
+  if (!autoRelatedIds || !validIsbn || details['ISBN-mismatch']) return;
+  try {
+    const matches = await relatedMappings(isbn, details.Mappings);
+    if (!section.isConnected || !Object.keys(matches).length) return;
+    addMappings(matches, true);
+
+    const ids = document.createElement('details');
+    ids.className = 'related-ids';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Related IDs from Open Library';
+    ids.appendChild(summary);
+    for (const [source, values] of Object.entries(matches)) {
+      renderRow(ids, source, values);
+    }
+    section.before(ids);
+  } catch (error) {
+    console.warn('Open Library lookup failed', error);
   }
 }
 
@@ -381,7 +407,7 @@ function renderDetailsWithSettings(details, settings = {}) {
     if (filteredKeys.includes(key) || rendered.has(key)) return;
     renderRow(container, key, value);
   });
-  renderExternalLinks(container, details);
+  renderExternalLinks(container, details, settings.autoRelatedIds);
 }
 
 export function showStatus(message, options = {}) {

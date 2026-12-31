@@ -219,7 +219,7 @@ export function normalizeDetails(details, settings, inplace = true) {
   // filter out non hardcover
   if (settings.filterNonHardcover) {
     Object.keys(details).forEach((key) => {
-      if (!hardcoverKeys.includes(key)) {
+      if (!hardcoverKeys.includes(key) && key !== "ISBN-mismatch") {
         delete details[key];
       }
     });
