@@ -168,6 +168,15 @@
 		"48": "icons/icon.png",
 		"128": "icons/icon.png"
 	},
+	"commands": {
+		"open-marian": {
+			"description": "Toggle the Marian sidebar",
+			"suggested_key": {
+				"default": "Alt+Shift+M",
+				"mac": "MacCtrl+Shift+M"
+			}
+		}
+	},
 	"action": {
 		"default_title": "Get Book Details"
 	}

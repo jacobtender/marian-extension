@@ -450,6 +450,8 @@ export function SetupSettings(settingsContainer, settingOptions) {
           label.textContent = info.label;
 
           const select = document.createElement('select');
+          select.id = `setting-${setting}`;
+          label.htmlFor = select.id;
           Object.entries(info.options).forEach(([optionValue, optionLabel]) => {
             const option = document.createElement('option');
             option.value = optionValue;

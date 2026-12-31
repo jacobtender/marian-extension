@@ -8,6 +8,8 @@
 
 Marian the Librarian helps [Hardcover.app](https://hardcover.app/join?referrer_id=8753) contributors and other online book data enthusiasts view and capture book metadata from popular retail and catalog sites. With a single click, the sidebar pulls down titles, contributors, identifiers, descriptions, cover art, and more so you can manage clean data without endlessly scrolling, copying, and pasting.
 
+On a supported book page, press **Control+Shift+M** on macOS or **Alt+Shift+M** on Windows and Linux to open the sidebar. Press it again to close Marian. To change the shortcut, find **Toggle the Marian sidebar** in your browser’s extension shortcuts settings (`brave://extensions/shortcuts` in Brave).
+
 ### Supported Sites
 Book pages on these sites are currently supported by Marian. To request support for another site, [create an issue](https://github.com/jacobtender/marian-extension/issues/new?template=site-support-request.md) or submit a pull request.
 
