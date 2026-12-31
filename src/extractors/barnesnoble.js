@@ -1,9 +1,5 @@
-import { Extractor } from "./AbstractExtractor.js"
-import { logMarian, getFormattedText, getCoverData, addContributor, normalizeReadingFormat, collectObject } from '../shared/utils.js';
-
-
-const REGEX_SERIES_PLACE = /#(\d+)/;
-const REGEX_BRACKET_CONTENT = /\([^()]*\)/;
+import { Extractor } from "./AbstractExtractor.js";
+import { logMarian, getFormattedText, getCoverData, addContributor, normalizeReadingFormat, delay } from '../shared/utils.js';
 
 class barnesAndNobleScraper extends Extractor {
   get _name() { return "Barnes & Noble Extractor"; }
@@ -14,160 +10,100 @@ class barnesAndNobleScraper extends Extractor {
 
   async getDetails() {
     logMarian('Extracting Barnes & Noble details');
-    const bookDetails = getProductDetails();
+    const details = await readExpanded('#accordion-toggle-product-details', getProductDetails);
+    details.Title = (document.querySelector('h1.product__title') || document.querySelector('h1'))?.textContent.trim();
+    details['Edition Format'] = document.querySelector(
+      '.product__prices > :first-child, .otherAvailFormats .selected-format-chiclet p span'
+    )?.textContent.trim();
+    details['Reading Format'] = normalizeReadingFormat(details['Edition Format']);
+    details.Contributors = getContributors();
+    details.Description = await readExpanded('#accordion-toggle-overview', getBookDescription);
+    getAudioBookTimes(details);
 
-    bookDetails['Edition Format'] = getSelectedFormat();
-    bookDetails['Reading Format'] = normalizeReadingFormat(bookDetails["Edition Format"]);
-    bookDetails['Title'] = document.querySelector('h1').textContent.trim();
-    bookDetails['Contributors'] = getContributors();
-
-    return collectObject([
-      getCover(),
-      getBookDescription(),
-      getAudioBookTimes(),
-      bookDetails,
-    ]);
+    // The gallery uses cropped thumbnails. The sharing image is the full-size cover.
+    const cover = document.querySelector('#pdpMainImage')?.src
+      || document.querySelector('meta[property="og:image"]')?.content
+      || document.querySelector('.product__image img')?.src;
+    return { ...details, ...await getCoverData(cover) };
   }
 }
 
-async function getCover() {
-  const imgEl = document.querySelector('#pdpMainImage');
-  return getCoverData(imgEl.src);
+// The new storefront unmounts collapsed sections and truncates the overview.
+async function readExpanded(selector, read) {
+  const toggle = document.querySelector(selector);
+  if (toggle?.getAttribute('aria-expanded') !== 'false') return read();
+
+  toggle.click();
+  try {
+    for (let i = 0; i < 20 && toggle.getAttribute('aria-expanded') !== 'true'; i++) {
+      await delay(25);
+    }
+    return await read();
+  } finally {
+    if (toggle.getAttribute('aria-expanded') === 'true') toggle.click();
+  }
+}
+
+function getBookDescription() {
+  return readExpanded('.product-description > button[aria-expanded]', () => {
+    const description = document.querySelector('.product-description > div, [itemprop="description"]');
+    return getFormattedText(description);
+  });
 }
 
 function getContributors() {
-  const rawContributors = document.querySelector('#key-contributors');
-  // No need to press "View More" if there's lots of narrators, as the names are still in the HTML
-  const rawNarrators = document.querySelector('#key-contributors p');
+  // Desktop and mobile repeat the same credits.
+  const credits = document.querySelector('.product__contributor, #key-contributors');
   const contributors = [];
-
-  for (let i = 0; i < rawContributors?.children.length; i++) {
-    if (rawContributors.children[i].nodeName == 'A') {
-      const contributorName = rawContributors.children[i].text
-        .replace(REGEX_BRACKET_CONTENT, '')
-        .trim();
-
-      const rawContributorRole = REGEX_BRACKET_CONTENT.exec(
-        rawContributors.children[i].text
-      );
-
-      let contributorRole;
-
-      if (rawContributorRole) {
-        contributorRole = rawContributorRole[0]
-          .replace('(', '')
-          .replace(')', '');
-      }
-
-      switch (contributorRole) {
-        case 'Read by':
-          contributorRole = 'Narrator'
-          break;
-        case 'Artist':
-          contributorRole = 'Illustrator'
-          break;
-        case undefined:
-          contributorRole = 'Author'
-          break;
-      }
-      addContributor(contributors, contributorName, contributorRole);
-    }
+  for (const link of credits?.querySelectorAll('a') ?? []) {
+    const text = link.textContent.trim();
+    const role = text.match(/\(([^()]+)\)$/)?.[1];
+    const narrator = link.closest('#key-contributors p') ||
+      /^Narrated by:/i.test(link.closest('div')?.textContent.trim());
+    const name = role ? text.slice(0, -role.length - 2).trim() : text;
+    if (!name) continue;
+    if (narrator || role === 'Read by') addContributor(contributors, name, 'Narrator');
+    else addContributor(contributors, name, role === 'Artist' ? 'Illustrator' : role || 'Author');
   }
-
-  if (rawNarrators) {
-    for (let i = 0; i < rawNarrators?.children.length; i++) {
-      if (rawNarrators.children[i].nodeName == 'A') {
-        addContributor(contributors, rawNarrators.children[i].text, 'Narrator');
-      }
-    }
-  }
-
   return contributors;
 }
 
 function getProductDetails() {
   const details = {};
-
-  const detailsTable = document.querySelector('#ProductDetailsTab table tbody');
-  if (detailsTable) {
-    for (let i = 0; i < detailsTable.rows.length; i++) {
-      switch (detailsTable.rows[i].children[0].innerText) {
-        case 'ISBN-13:':
-          details['ISBN-13'] = detailsTable.rows[i].children[1].innerText;
-          break;
-        case 'ISBN-10:':
-          details['ISBN-10'] = detailsTable.rows[i].children[1].innerText;
-          break;
-        case 'Publisher:':
-          details['Publisher'] = detailsTable.rows[i].children[1].innerText;
-          break;
-        case 'Publication date:':
-          details['Publication date'] =
-            detailsTable.rows[i].children[1].innerText;
-          break;
-        case 'Series:':
-          const seriesPlace = REGEX_SERIES_PLACE.exec(
-            detailsTable.rows[i].children[1].innerText
-          );
-
-          if (seriesPlace) {
-            details['Series Place'] = seriesPlace[1] || null;
-          }
-
-          const series = detailsTable.rows[i].children[1].children[0].text;
-
-          details['Series'] = series;
-
-          break;
-        case 'Pages:':
-          details['Pages'] = detailsTable.rows[i].children[1].innerText;
-          break;
-        case 'Edition description:':
-          details['Edition Information'] =
-            detailsTable.rows[i].children[1].innerText;
-          break;
-        case 'Language:':
-          details['Language'] = detailsTable.rows[i].children[1].innerText;
-          break;
+  const rows = document.querySelectorAll('#accordion-content-product-details table tr, #ProductDetailsTab table tr');
+  for (const row of rows) {
+    const [label, cell] = row.cells;
+    const value = cell?.textContent.trim();
+    if (!value) continue;
+    switch (label.textContent.trim().replace(/:$/, '').toLowerCase()) {
+      case 'isbn-13': details['ISBN-13'] = value; break;
+      case 'isbn-10': details['ISBN-10'] = value; break;
+      case 'publisher': details.Publisher = value; break;
+      case 'publication date': details['Publication date'] = value; break;
+      case 'series': {
+        const place = value.match(/#(\d+)/);
+        if (place) details['Series Place'] = place[1];
+        details.Series = cell.querySelector('a')?.textContent.trim() || value.replace(/,?\s*#\d+$/, '');
+        break;
       }
+      case 'page count':
+      case 'pages':
+        details.Pages = value.replace(/\s+pages?$/i, '').replaceAll(',', '');
+        break;
+      case 'edition description': details['Edition Information'] = value; break;
+      case 'language': details.Language = value; break;
     }
   }
-
   return details;
 }
 
-async function getBookDescription() {
-  const description = {};
-
-  const descriptionElement = document.querySelector("[itemprop='description']");
-  description['Description'] = getFormattedText(descriptionElement);
-
-  return description;
-}
-
-function getSelectedFormat() {
-  const edition = document.querySelector(
-    '.otherAvailFormats .selected-format-chiclet p span'
-  )?.innerText;
-
-  return edition;
-}
-
-function getAudioBookTimes() {
-  // Same class name for abridged / adapted and unabridged audiobooks
-  const rawAudiobookTime =
-    document.querySelector('.unabridged-time')?.textContent;
-  const audiobook = {};
-
-  if (rawAudiobookTime) {
-    let [abridgedness, time] = rawAudiobookTime.split('—').map(a => a.trim());
-    time = time.split(',');
-
-    audiobook['Edition Information'] = abridgedness;
-    audiobook['Listening Length'] = time;
-  }
-
-  return audiobook;
+function getAudioBookTimes(details) {
+  const duration = Array.from(document.querySelectorAll('.unabridged-time, .product__contributor > div'))
+    .find(el => el.textContent.includes('—'));
+  if (!duration) return;
+  const [edition, time] = duration.textContent.split('—').map(part => part.trim());
+  details['Edition Information'] = edition;
+  details['Listening Length'] = time.split(/,\s*/);
 }
 
 export { barnesAndNobleScraper };
