@@ -60,6 +60,7 @@ async function buildScripts(outDir) {
   await esbuild.build({
     entryPoints: [popupEntry],
     outfile: popupOutFile,
+    loader: { ".md": "text" },
     bundle: true,
     format: "iife",
     platform: "browser",

@@ -1,4 +1,5 @@
 import { tryGetDetails } from "./messaging.js";
+import { buildBugReportUrl } from "./bugReport.js";
 import { isAllowedUrl, normalizeUrl } from "../extractors";
 import { setLastFetchedUrl, getLastFetchedUrl, getCurrentTab, SetupSettings, getLocalDateFormat, orderedKeys, normalizeDetails, notifyBackground } from "./utils.js";
 
@@ -503,7 +504,20 @@ document.addEventListener("click", function(event) {
 
 // Footer
 // set version number
-document.querySelector("#version-number").textContent = "v" + browser.runtime.getManifest().version;
+document.querySelector("#version-number").textContent = "v" + chrome.runtime.getManifest().version;
+
+document.querySelector(".bug-drawer a").addEventListener("click", async (event) => {
+  event.preventDefault();
+  const fallback = event.currentTarget.href;
+  try {
+    const [tab, settings] = await Promise.all([getCurrentTab(), settingsManager.get()]);
+    const url = await buildBugReportUrl(tab?.url, settings);
+    await chrome.tabs.create({ url });
+  } catch {
+    await chrome.tabs.create({ url: fallback });
+  }
+});
+
 // deselect radio button when clicking on an activated one
 let activeFooterDisplayToggle = ""
 document.querySelectorAll("#footer input[type='radio'][name='display-toggle']").forEach((radio) => {
