@@ -4,7 +4,7 @@ import {
   showStatus, showDetails, renderDetails, initSidebarLogger,
   addRefreshButton, addFillHardcoverButton, updateRefreshButtonForUrl, updateFillHardcoverButtonForUrl
 } from "./ui.js";
-import { setLastFetchedUrl, setLastFetchedDetails, getCurrentTab, notifyBackground, rememberWindowId, isForThisSidebar } from "./utils.js";
+import { setLastFetchedUrl, getCurrentTab, notifyBackground, rememberWindowId, isForThisSidebar } from "./utils.js";
 import { isHardcoverEditUrl } from "../shared/hardcover";
 
 const DEBUG = false;
@@ -56,9 +56,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         showDetails();
         const detailsEl = document.getElementById('details');
         if (detailsEl) detailsEl.innerHTML = "";
-        await renderDetails(details);
+        await renderDetails(details, tab.id);
 
-        setLastFetchedDetails(details);
         setLastFetchedUrl(tab?.url || "");
         getCurrentTab().then((activeTab) => {
           updateRefreshButtonForUrl(activeTab?.url || "");

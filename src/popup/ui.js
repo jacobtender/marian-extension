@@ -1,10 +1,13 @@
-import { fillHardcoverFormInTab, tryGetDetails } from "./messaging.js";
+import { bookUrl, faviconUrl, relatedMappings } from "./bookLinks.js";
+import { publisherLink } from "./publisherLinks.js";
+import { getInstallSource } from "../shared/installSource.js";
+import { runtime } from "../shared/utils.js";
+import { tryGetDetails, fillHardcoverFormInTab } from "./messaging.js";
+import { buildBugReportUrl } from "./bugReport.js";
 import { isAllowedUrl, normalizeUrl } from "../extractors";
-import {
-  setLastFetchedUrl, getLastFetchedUrl, getCurrentTab, SetupSettings, getLocalDateFormat,
-  orderedKeys, normalizeDetails, notifyBackground, setLastFetchedDetails, getLastFetchedDetails
-} from "./utils.js";
+import { getISBN13CheckDigit, setLastFetchedUrl, getLastFetchedUrl, getCurrentTab, SetupSettings, getLocalDateFormat, orderedKeys, normalizeDetails, notifyBackground, setLastFetchedDetails, getLastFetchedDetails } from "./utils.js";
 import { getHardcoverEditTarget, isHardcoverEditUrl } from "../shared/hardcover";
+
 
 const settingsManager = SetupSettings(document.querySelector("#settings"), {
   hyphenateIsbn: {
@@ -23,6 +26,8 @@ const settingsManager = SetupSettings(document.querySelector("#settings"), {
     }
   },
   filterNonHardcover: { type: "toggle", label: "Filter out non-Hardcover fields", default: false },
+  showGenresAndTags: { type: "toggle", label: "Show genres and tags", default: false },
+  autoRelatedIds: { type: "toggle", label: "Look up ISBNs on Open Library automatically", default: true },
   keepFields: { type: "toggle", label: "Always display non-present Hardcover fields", default: false },
 });
 
@@ -74,6 +79,72 @@ function createSpan(parent, text, className, copyValue) {
   parent.appendChild(span);
 }
 
+async function renderExternalLinks(container, details, autoRelatedIds) {
+  const section = document.createElement('section');
+  section.className = 'external-links';
+  const heading = document.createElement('h2');
+  heading.textContent = 'External links';
+  const links = document.createElement('div');
+  const seen = new Set();
+
+  function addLink(url, label, title, iconPath) {
+    if (!url || seen.has(url)) return;
+    seen.add(url);
+    const link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    const icon = document.createElement('img');
+    icon.alt = '';
+    icon.addEventListener('error', () => icon.remove());
+    icon.src = iconPath ?? faviconUrl(url);
+    link.append(icon, label);
+    link.title = title;
+    links.appendChild(link);
+  }
+
+  const isbn = details['ISBN-13']?.replaceAll('-', '');
+  const validIsbn = /^97[89]\d{10}$/.test(isbn) && getISBN13CheckDigit(isbn) === isbn.at(-1);
+  if (validIsbn) {
+    addLink('https://hardcover.app/search?q=' + isbn, 'Hardcover', 'Search Hardcover by ISBN');
+  }
+  addLink(bookUrl('ASIN', details.ASIN), 'Amazon', 'Open on Amazon');
+  function addMappings(mappings, related = false) {
+    for (const [source, values] of Object.entries(mappings ?? {})) {
+      const ids = [...new Set([values].flat().map(String))];
+      for (const id of ids) {
+        const label = ids.length > 1 || (related && details.Mappings?.[source]) ? `${source} · ${id}` : source;
+        addLink(bookUrl(source, id), label, `Open ${source} ${id}`);
+      }
+    }
+  }
+  addMappings(details.Mappings);
+  const publisher = publisherLink(details, validIsbn && !details['ISBN-mismatch'] ? isbn : undefined);
+  if (publisher) addLink(publisher.url, 'Publisher', `Search ${details.Publisher}`, publisher.icon);
+  if (!links.childElementCount) return;
+  section.append(heading, links);
+  container.appendChild(section);
+
+  if (!autoRelatedIds || !validIsbn || details['ISBN-mismatch']) return;
+  try {
+    const matches = await relatedMappings(isbn, details.Mappings);
+    if (!section.isConnected || !Object.keys(matches).length) return;
+    addMappings(matches, true);
+
+    const ids = document.createElement('details');
+    ids.className = 'related-ids';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Related IDs from Open Library';
+    ids.appendChild(summary);
+    for (const [source, values] of Object.entries(matches)) {
+      renderRow(ids, source, values);
+    }
+    section.before(ids);
+  } catch (error) {
+    console.warn('Open Library lookup failed', error);
+  }
+}
+
 function renderRow(container, key, value) {
   const div = document.createElement('div');
   div.className = 'row';
@@ -84,7 +155,7 @@ function renderRow(container, key, value) {
   // Label
   const label = document.createElement('span');
   label.className = 'label';
-  label.textContent = (key === 'title') ? 'Title:' : `${key}:`;
+  label.textContent = key === 'ASIN' ? 'Amazon ASIN:' : `${key}:`;
   div.appendChild(label);
   addText(' ');
 
@@ -110,10 +181,8 @@ function renderRow(container, key, value) {
   } else if (isMappings) {
     const flatList = [];
     Object.entries(value).forEach(([source, ids]) => {
-      if (Array.isArray(ids)) {
-        ids.forEach(id => flatList.push({ id, source }));
-      } else {
-        flatList.push({ id, source });
+      for (const id of [ids].flat()) {
+        if (id != null && id !== '') flatList.push({ id: String(id), source });
       }
     });
 
@@ -122,7 +191,7 @@ function renderRow(container, key, value) {
     flatList.forEach((item, i) => {
       addSpan(item.id, 'value mapping-id');
       addText(" (");
-      addSpan(item.source, 'value mapping-name');
+      addSpan(item.source === 'Audible' ? 'Audible ASIN' : item.source, 'value mapping-name', item.source);
       addText(")");
       if (i !== flatList.length - 1) addText(', ');
     });
@@ -140,7 +209,7 @@ function renderRow(container, key, value) {
       addSpan(item, 'value', copyVal);
 
       if (i !== value.length - 1) {
-        const separator = (key === 'Author' || key === 'Narrator') ? ', ' : ' ';
+        const separator = ['Author', 'Narrator', 'Genres', 'Tags', 'Categories'].includes(key) ? ', ' : ' ';
         addText(separator);
       }
     });
@@ -152,45 +221,89 @@ function renderRow(container, key, value) {
   container.appendChild(div);
 }
 
-export async function renderDetails(details) {
-  // get settings
+export async function renderDetails(details, tabId) {
   const settings = await settingsManager.get();
-
-  renderDetailsWithSettings(details, settings);
-
   const container = detailsBox();
   if (!container) return;
 
-  // Create a unique marker element to track if this render is still active
-  const markerId = `details-marker-${Date.now()}-${Math.random()}`;
-  const marker = document.createElement('span');
-  marker.id = markerId;
-  marker.style.display = 'none';
-  container.appendChild(marker);
+  const { amazonOptions, formatOptions = [], ...shared } = details;
+  const options = amazonOptions || formatOptions;
+  const content = document.createElement('div');
+  container.replaceChildren(content);
+  let current = amazonOptions ? shared : { ...shared, ...options[0] };
+  const render = () => {
+    if (!content.isConnected) return;
+    setLastFetchedDetails(current);
+    renderDetailsWithSettings(current, settings, content);
+  };
 
+  if (options.length > 1) {
+    const label = document.createElement('label');
+    label.className = 'format-picker';
+    const select = document.createElement('select');
+    options.forEach((format, index) => {
+      const name = format['Edition Format'] || shared['Edition Format'] || 'Format';
+      const id = format['ISBN-13'] || format['ISBN-10'] || format.ASIN;
+      select.add(new Option(`${index + 1}. ${name}${id ? ' · ' + id : ''}`));
+    });
+    const status = document.createElement('div');
+    status.className = 'format-status';
+    status.setAttribute('role', 'status');
+    const cache = new Map([[0, shared]]);
+    let selected = 0;
+    select.addEventListener('change', async () => {
+      const index = select.selectedIndex;
+      const format = options[index];
+      status.textContent = '';
+      if (!amazonOptions) {
+        current = { ...shared, ...format };
+      } else {
+        if (!cache.has(index)) {
+          status.textContent = 'Loading edition…';
+          status.classList.add('loading');
+          content.hidden = true;
+          select.disabled = true;
+          try {
+            const edition = await chrome.tabs.sendMessage(tabId, { type: 'getAmazonEdition', asin: format.ASIN });
+            if (edition?.ASIN !== format.ASIN) throw new Error('Edition unavailable');
+            cache.set(index, edition);
+            status.textContent = '';
+          } catch {
+            select.selectedIndex = selected;
+            status.textContent = 'Could not load that Amazon edition. Showing the previous format.';
+            return;
+          } finally {
+            status.classList.remove('loading');
+            content.hidden = false;
+            select.disabled = false;
+          }
+        }
+        current = cache.get(index);
+      }
+      selected = index;
+      render();
+    });
+    label.append('Format', select);
+    container.prepend(label, status);
+  }
+
+  render();
   const unsub = settingsManager.subscribe((changes) => {
-    // Check if marker still exists (component still mounted)
-    if (!document.getElementById(markerId)) {
+    if (!content.isConnected) {
       unsub();
       return;
     }
-
-    // update settings
     Object.entries(changes).forEach(([setting, { newValue }]) => settings[setting] = newValue);
-
-    renderDetailsWithSettings(details, settings);
-    container.appendChild(marker);
+    render();
   });
 }
 
-function renderDetailsWithSettings(details, settings = {}) {
+function renderDetailsWithSettings(details, settings, container) {
   details = normalizeDetails(details, settings, false);
   console.log('[Extension] Rendering details:', details);
   console.log('[Extension] Rendering settings:', settings);
 
-  const container = detailsBox();
-  if (!container) return;
-  container.innerHTML = ""; // safety clear 
+  container.replaceChildren();
 
   const isEmpty = Object.keys(details).length === 0;
   if (isEmpty) return;
@@ -341,6 +454,7 @@ function renderDetailsWithSettings(details, settings = {}) {
     if (filteredKeys.includes(key) || rendered.has(key)) return;
     renderRow(container, key, value);
   });
+  renderExternalLinks(container, details, settings.autoRelatedIds);
 }
 
 export function showStatus(message, options = {}) {
@@ -434,7 +548,7 @@ export function addFillHardcoverButton() {
   btn.style.display = 'none';
 
   btn.addEventListener('click', async () => {
-    if (btn.disabled) return;
+    if (btn.disabled || detailsBox()?.querySelector('.format-picker select:disabled')) return;
 
     const details = getLastFetchedDetails();
     if (!details) {
@@ -442,10 +556,12 @@ export function addFillHardcoverButton() {
       return;
     }
 
+    const tab = await getCurrentTab();
+    if (!isHardcoverEditUrl(tab?.url)) return;
+    btn.disabled = true;
     showStatus("Filling Hardcover form...", { preserveDetails: true });
 
     try {
-      const tab = await getCurrentTab();
       const result = await fillHardcoverFormInTab(tab, normalizeDetails(details, await settingsManager.get(), false));
       showStatus(
         `Filled ${result.filled.length} ${result.target} field${result.filled.length === 1 ? '' : 's'}.`,
@@ -456,8 +572,8 @@ export function addFillHardcoverButton() {
       if (message.startsWith('MISSING_PERMISSION:')) {
         const origin = message.split('MISSING_PERMISSION:')[1];
         showStatus(`Permissions missing for ${origin}.<br/>
-<button 
-  id="permGrant" 
+<button
+  id="permGrant"
   data-origin="${origin}"
   data-tab-id="${tab.id}"
 >Grant Permissions</button>`, { preserveDetails: true });
@@ -465,6 +581,8 @@ export function addFillHardcoverButton() {
       }
 
       showStatus(err.message || String(err), { preserveDetails: true });
+    } finally {
+      btn.disabled = false;
     }
   });
 
@@ -475,10 +593,9 @@ async function getDetailsForTab(tab) {
   try {
     const details = await tryGetDetails(tab)
     showDetails();
-    await renderDetails(details);
+    await renderDetails(details, tab.id);
 
     // 👇 After refreshing, set last fetched & disable if same tab
-    setLastFetchedDetails(details);
     setLastFetchedUrl(tab?.url || "");
     getCurrentTab().then((activeTab) => {
       updateRefreshButtonForUrl(activeTab?.url || "");
@@ -588,6 +705,11 @@ document.addEventListener("click", function(event) {
         return;
       }
 
+      if (origin === 'https://hardcover.app/*') {
+        showDetails();
+        return;
+      }
+
       // Retry immediately
       showStatus("Permissions granted. Reloading...");
       chrome.tabs.get(tabId, async (tab) => {
@@ -596,3 +718,70 @@ document.addEventListener("click", function(event) {
     });
   }
 });
+
+// Footer
+async function setupVersionChip() {
+  const chip = document.querySelector("#version-number");
+  chip.textContent = "v" + runtime.getManifest().version;
+
+  const source = await getInstallSource();
+  if (source) chip.append(" · " + source);
+}
+
+setupVersionChip();
+
+document.querySelector(".bug-drawer a").addEventListener("click", async (event) => {
+  event.preventDefault();
+  const fallback = event.currentTarget.href;
+  try {
+    const [tab, settings] = await Promise.all([getCurrentTab(), settingsManager.get()]);
+    const url = await buildBugReportUrl(tab?.url, settings);
+    await chrome.tabs.create({ url });
+  } catch {
+    await chrome.tabs.create({ url: fallback });
+  }
+});
+
+async function setupFooterDrawers() {
+  const buttons = document.querySelectorAll(".footer-icons button[aria-controls]");
+
+  function showDrawer(activeId) {
+    for (const button of buttons) {
+      const id = button.getAttribute("aria-controls");
+      button.setAttribute("aria-expanded", String(id === activeId));
+      document.getElementById(id).inert = id !== activeId;
+    }
+  }
+
+  const storage = globalThis.browser?.storage?.local ?? chrome.storage.local;
+  const { footerDrawer = "hardcover-content" } = await storage.get("footerDrawer").catch(() => ({}));
+  showDrawer(footerDrawer);
+
+  function selectDrawer(footerDrawer) {
+    showDrawer(footerDrawer);
+    storage.set({ footerDrawer }).catch(error => console.warn("Could not save drawer preference", error));
+  }
+
+  for (const button of buttons) {
+    const panel = document.getElementById(button.getAttribute("aria-controls"));
+    button.addEventListener("click", event => {
+      const isOpen = button.getAttribute("aria-expanded") === "true";
+      selectDrawer(isOpen ? null : panel.id);
+      // Panels precede their buttons in tab order. Enter the panel on keyboard activation.
+      if (!isOpen && event.detail === 0) {
+        panel.querySelector("a[href], select, input")?.focus({ preventScroll: true });
+      }
+    });
+  }
+
+  document.getElementById("footer").addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    const active = document.querySelector('.footer-icons button[aria-expanded="true"]');
+    if (!active) return;
+    event.preventDefault();
+    selectDrawer(null);
+    active.focus();
+  });
+}
+
+setupFooterDrawers();

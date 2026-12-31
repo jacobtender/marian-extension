@@ -39,7 +39,8 @@ export const orderedKeys = [
   'Edition Information',
   'Publication date',
   'Language',
-  'Country'
+  'Country',
+  'Original Publication date',
 ];
 /**
  * Keys for all the elements that are used by hardcover
@@ -144,7 +145,7 @@ export function normalizeDetails(details, settings, inplace = true) {
   // Set ASIN for physical books
   if (details["Reading Format"] === "Physical Book" && !details["ASIN"] && !!details["ISBN-10"] && details["ISBN-10-valid"]) {
     // for physical books the ASIN is the isbn-10
-    details["ASIN"] = details["ISBN-10"];
+    details["ASIN"] = details["ISBN-10"].replaceAll("-", "");
   }
 
   // Insert country (or language) from ISBN if not present
@@ -211,6 +212,10 @@ export function normalizeDetails(details, settings, inplace = true) {
     details["Publication date"] = formatDate(details["Publication date"], settings.dateFormat);
   }
 
+  if (details["Original Publication date"]) {
+    details["Original Publication date"] = formatDate(details["Original Publication date"], settings.dateFormat);
+  }
+
   // Correct hyphenation on ISBNs according to settings
   if (settings.hyphenateIsbn === "no") {
     if (details["ISBN-10"]) details["ISBN-10"] = details["ISBN-10"].replaceAll("-", "");
@@ -220,10 +225,15 @@ export function normalizeDetails(details, settings, inplace = true) {
     throw "Not implemented";
   }
 
+  if (!settings.showGenresAndTags) {
+    delete details.Genres;
+    delete details.Tags;
+  }
+
   // filter out non hardcover
   if (settings.filterNonHardcover) {
     Object.keys(details).forEach((key) => {
-      if (!hardcoverKeys.includes(key)) {
+      if (!hardcoverKeys.includes(key) && key !== "ISBN-mismatch") {
         delete details[key];
       }
     });
@@ -235,7 +245,8 @@ export function normalizeDetails(details, settings, inplace = true) {
       // ignore non hardcover fields
       if (!hardcoverKeys.includes(key)) return;
 
-      if (details[key] == undefined) {
+      const value = details[key];
+      if (value == null || (typeof value === "string" && !value.trim())) {
         delete details[key];
       }
     });
@@ -454,6 +465,8 @@ export function SetupSettings(settingsContainer, settingOptions) {
           label.textContent = info.label;
 
           const select = document.createElement('select');
+          select.id = `setting-${setting}`;
+          label.htmlFor = select.id;
           Object.entries(info.options).forEach(([optionValue, optionLabel]) => {
             const option = document.createElement('option');
             option.value = optionValue;

@@ -533,18 +533,14 @@ function getContributors() {
  * @returns {string|null} - The extracted volume ID or null if not found.
  */
 function getGoogleBooksIdFromUrl(url) {
-    const patterns = [
-        /books\/edition\/(?:[^/]+\/)?([A-Za-z0-9_-]{10,})/, // e.g., books/edition/_/PYsFzwEACAAJ
-        /books(?:\/[^?]*)?\?id=([A-Za-z0-9_-]{10,})/, // e.g., books?id=PYsFzwEACAAJ or books/about/bookname.html?id=PYsFzwEACAAJ
-        /\/volume\/([A-Za-z0-9_-]{10,})/, // e.g., volume/PYsFzwEACAAJ
-    ];
+    const { pathname, searchParams } = new URL(url);
+    const edition = pathname.match(/^\/books\/edition\/(?:[^/]+\/)?([A-Za-z0-9_-]{10,})\/?$/);
+    if (edition) return edition[1];
 
-    for (const pattern of patterns) {
-        const match = url.match(pattern);
-        if (match) return match[1];
-    }
+    const id = searchParams.get('id');
+    if (id && /^[A-Za-z0-9_-]{10,}$/.test(id)) return id;
 
-    return null;
+    return pathname.match(/\/volume\/([A-Za-z0-9_-]{10,})\/?$/)?.[1] ?? null;
 }
 
 /**

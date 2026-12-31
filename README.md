@@ -8,6 +8,8 @@
 
 Marian the Librarian helps [Hardcover.app](https://hardcover.app/join?referrer_id=8753) contributors and other online book data enthusiasts view and capture book metadata from popular retail and catalog sites. With a single click, the sidebar pulls down titles, contributors, identifiers, descriptions, cover art, and more so you can manage clean data without endlessly scrolling, copying, and pasting.
 
+On a supported book page, press **Control+Shift+M** on macOS or **Alt+Shift+M** on Windows and Linux to open the sidebar. Press it again to close Marian. To change the shortcut, find **Toggle the Marian sidebar** in your browser’s extension shortcuts settings (`brave://extensions/shortcuts` in Brave).
+
 ### Supported Sites
 Book pages on these sites are currently supported by Marian. To request support for another site, [create an issue](https://github.com/jacobtender/marian-extension/issues/new?template=site-support-request.md) or submit a pull request.
 
@@ -62,6 +64,7 @@ Book pages on these sites are currently supported by Marian. To request support 
 
 - Penguin Random House
 - Tor Publishing Group
+- Kakao Books
 
 #### Digital Archives & Search Engines
 
@@ -197,3 +200,18 @@ In the event where a new group is registered, the [groups.json](./src/shared/gro
 ```bash
 npm run update-groups
 ```
+
+### Adding a publisher search
+
+Add a record to [publishers.json](src/shared/publishers.json) and place its favicon in [the favicon directory](src/icons/third-party/favicons). Use an empty `imprints` array if the publisher has no alternate names. Marian matches the whole publisher name after normalizing case, punctuation and spacing.
+
+```json
+{
+  "name": "Example Press",
+  "imprints": ["Example Audio"],
+  "searchUrl": "https://example.org/search?q={title}&author={author}",
+  "favicon": "example.org.png"
+}
+```
+
+Use `{title}`, `{author}` (first credited author), or `{isbn}` (validated ISBN-13 without hyphens) in the URL path or query. Marian encodes the values and hides the link if any required value is missing. Run `node --test` to check for duplicate names, unsupported placeholders and missing icons, then run `npm run build`.

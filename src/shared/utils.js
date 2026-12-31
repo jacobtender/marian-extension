@@ -1,6 +1,6 @@
 // Check if the 'browser' namespace is available (Firefox) and use it,
 // otherwise fall back to the 'chrome' namespace (Chrome).
-export const runtime = typeof browser !== 'undefined' ? browser.runtime : chrome.runtime;
+export const runtime = globalThis.browser?.runtime ?? chrome.runtime;
 
 /**
   * @param {string} url URL of image to check  

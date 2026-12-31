@@ -2,11 +2,13 @@ import { getExtractor } from './extractors';
 import { fillHardcoverForm } from './popup/hardcoverForm.js';
 import { logMarian } from './shared/utils.js';
 
-async function getDetails() {
+async function getDetails(message) {
   const url = window.location.href;
   logMarian(`Current URL: ${url}`);
   const extractor = getExtractor(url);
   if (extractor == undefined) return {};
+
+  if (message?.type === 'getAmazonEdition') return extractor.getAmazonEdition(message.asin);
 
   logMarian(`Getting details from ${extractor}`)
   return await extractor.getDetails()
@@ -18,10 +20,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return false;
   }
 
-  if (msg === 'getDetails') {
+  if (msg === 'getDetails' || msg?.type === 'getAmazonEdition') {
     const send = async () => {
       try {
-        const details = await getDetails();
+        const details = await getDetails(msg);
         sendResponse(details);
       } catch (e) {
         logMarian("Error getting info", e);

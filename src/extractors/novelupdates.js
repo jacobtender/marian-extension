@@ -58,11 +58,11 @@ function getMetadata() {
   }
 
 
-  // val = [...document.querySelectorAll(`#seriesgenre a`)].map(i => cleanText(i.textContent));
-  // if (val && val.length > 0) details["Genres"] = val;
-  //
-  // val = [...document.querySelectorAll(`#showtags a`)].map(i => cleanText(i.textContent));
-  // if (val && val.length > 0) details["Tags"] = val;
+  val = [...document.querySelectorAll(`#seriesgenre a`)].map(i => cleanText(i.textContent)).filter(Boolean);
+  if (val.length) details["Genres"] = [...new Set(val)];
+
+  val = [...document.querySelectorAll(`#showtags a`)].map(i => cleanText(i.textContent)).filter(Boolean);
+  if (val.length) details["Tags"] = [...new Set(val)];
 
   val = document.querySelector(`#showlang`)?.textContent;
   if (val) details["Language"] = cleanText(val);

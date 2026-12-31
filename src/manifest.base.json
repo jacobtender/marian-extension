@@ -144,6 +144,7 @@
 		"https://www.anime-planet.com/manga/*",
 		"https://kitsu.app/manga/*",
 		"https://mangadex.org/title/*",
+		"https://api.mangadex.org/*",
 		"https://anilist.co/manga/*",
 
 		"https://torpublishinggroup.com/*",
@@ -156,8 +157,10 @@
 		"https://www.barnesandnoble.com/*",
 		"https://www.indiebookstores.ca/book/*",
 		"https://openlibrary.org/*",
+		"https://www.blackstonelibrary.com/*",
 		"https://www.penguinrandomhouse.com/books/*",
 		"https://www.smashwords.com/books/*",
+		"https://www.kakaobooks.com/producto/*",
 		"https://hardcover.app/*"
 	],
 	"icons": {
@@ -165,6 +168,15 @@
 		"32": "icons/icon.png",
 		"48": "icons/icon.png",
 		"128": "icons/icon.png"
+	},
+	"commands": {
+		"open-marian": {
+			"description": "Toggle the Marian sidebar",
+			"suggested_key": {
+				"default": "Alt+Shift+M",
+				"mac": "MacCtrl+Shift+M"
+			}
+		}
 	},
 	"action": {
 		"default_title": "Get Book Details"

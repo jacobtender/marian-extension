@@ -1,9 +1,46 @@
 import { isAllowedUrl } from "./extractors";
+import { getInstallSource } from "./shared/installSource.js";
 import { getCurrentTab } from "./popup/utils";
 import { isHardcoverEditUrl } from "./shared/hardcover";
 import { runtime, StorageBackedSet } from "./shared/utils"
 
 const activeSidebarWindows = new StorageBackedSet("active_sidebar_windows");
+
+// Draw the marker in the transparent top-right corner, clear of Marian's face.
+async function localIcon(path) {
+  const response = await fetch(runtime.getURL(path));
+  const bitmap = await createImageBitmap(await response.blob());
+  const ctx = new OffscreenCanvas(128, 128).getContext("2d");
+  ctx.drawImage(bitmap, 0, 0, 128, 128);
+  bitmap.close();
+  ctx.beginPath();
+  ctx.arc(106, 22, 17, 0, Math.PI * 2);
+  ctx.fillStyle = "#8955ef";
+  ctx.fill();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = "#fff";
+  ctx.stroke();
+  return { imageData: ctx.getImageData(0, 0, 128, 128) };
+}
+
+async function toolbarIcons() {
+  const enabled = "icons/icon.png";
+  const disabled = "icons/icon-disabled.png";
+  if (await getInstallSource() === "Local") {
+    const { default_title } = chrome.runtime.getManifest().action;
+    chrome.action.setTitle({ title: `${default_title} · Local development build` });
+    try {
+      const icons = { enabled: await localIcon(enabled), disabled: await localIcon(disabled) };
+      await chrome.action.setIcon(icons.enabled);
+      return icons;
+    } catch (error) {
+      console.warn("Could not draw local toolbar icons", error);
+    }
+  }
+  return { enabled: { path: enabled }, disabled: { path: disabled } };
+}
+
+const iconsReady = toolbarIcons();
 
 chrome.runtime.onInstalled.addListener(async () => {
   await activeSidebarWindows.clear();
@@ -16,13 +53,10 @@ chrome.runtime.onStartup.addListener(async () => {
   await activeSidebarWindows.clear();
 });
 
-function updateIcon(tabId, isAllowed) {
-  chrome.action.setIcon({
-    tabId,
-    path: isAllowed
-      ? { 128: "icons/icon.png" }
-      : { 128: "icons/icon-disabled.png" }
-  });
+async function updateIcon(tabId, isAllowed) {
+  const icons = await iconsReady;
+  const icon = isAllowed ? icons.enabled : icons.disabled;
+  chrome.action.setIcon({ tabId, ...icon });
 }
 
 function canOpenSidebarForUrl(url) {
@@ -125,7 +159,7 @@ function showUnsupportedNotification(tab) {
 
 const windowReady = {};
 
-chrome.action.onClicked.addListener((tab) => {
+function openMarian(tab) {
   if (!tab?.url) return;
 
   if (!canOpenSidebarForUrl(tab.url)) {
@@ -138,7 +172,7 @@ chrome.action.onClicked.addListener((tab) => {
 
   // wait for pane before requesting a refresh
   new Promise((ready) => {
-    if (activeSidebarWindows.has(tab.windowId)) {
+    if (hasActiveSidebar(tab.windowId)) {
       // exit early if already open
       ready();
       return;
@@ -147,7 +181,31 @@ chrome.action.onClicked.addListener((tab) => {
     windowReady[tab.windowId] = ready;
   }).then(() => {
     sendWhenReady({ type: "REFRESH_SIDEBAR", url: tab.url, windowId: tab.windowId });
-  })
+  });
+}
+
+chrome.action.onClicked.addListener(openMarian);
+
+// Chromium can destroy the sidebar before its pagehide message is delivered.
+chrome.sidePanel?.onClosed?.addListener(({ windowId }) => {
+  activeSidebarWindows.delete(windowId);
+});
+
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command !== "open-marian" || !tab) return;
+  const { windowId } = tab;
+  // Awaiting a browser query here can lose the gesture required by sidePanel.open().
+  if (hasActiveSidebar(windowId)) {
+    if (chrome.sidePanel?.close) {
+      chrome.sidePanel.close({ windowId }).then(() => activeSidebarWindows.delete(windowId));
+      return;
+    }
+    if (chrome.sidebarAction?.close) {
+      chrome.sidebarAction.close();
+      return;
+    }
+  }
+  openMarian(tab);
 });
 
 // when tab URL changes in the current active tab
@@ -173,7 +231,7 @@ runtime.onMessage.addListener((request, sender, sendResponse) => {
     const tabId = request.tab.id;
     const url = request.tab.url;
     if (typeof tabId === "number") {
-      updateIcon(tabId, isAllowedUrl(url));
+      updateIcon(tabId, canOpenSidebarForUrl(url));
       sendResponse({ success: true });
     } else {
       sendResponse({ success: false, error: "Invalid tab ID" });
