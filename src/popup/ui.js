@@ -1,3 +1,4 @@
+import { fillSummary } from "./fillSummary.js";
 import { bookUrl, faviconUrl, relatedMappings } from "./bookLinks.js";
 import { publisherLink } from "./publisherLinks.js";
 import { getInstallSource } from "../shared/installSource.js";
@@ -562,11 +563,11 @@ export function addFillHardcoverButton() {
     showStatus("Filling Hardcover form...", { preserveDetails: true });
 
     try {
-      const result = await fillHardcoverFormInTab(tab, normalizeDetails(details, await settingsManager.get(), false));
-      showStatus(
-        `Filled ${result.filled.length} ${result.target} field${result.filled.length === 1 ? '' : 's'}.`,
-        { preserveDetails: true }
-      );
+      // HTML date controls require ISO dates regardless of the sidebar display preference.
+      const settings = { ...await settingsManager.get(), dateFormat: "ymd" };
+      const result = await fillHardcoverFormInTab(tab, normalizeDetails(details, settings, false));
+      showStatus("", { preserveDetails: true });
+      statusBox().textContent = fillSummary(result);
     } catch (err) {
       const message = err?.message || String(err);
       if (message.startsWith('MISSING_PERMISSION:')) {

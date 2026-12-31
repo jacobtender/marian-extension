@@ -1,4 +1,4 @@
-import { getHardcoverEditTarget } from "../shared/hardcover";
+import { getHardcoverEditTarget } from "../shared/hardcover.js";
 
 const DEBUG_FIELDS = false;
 const DEBUG_PUBLISHER = false;
@@ -278,24 +278,14 @@ function getButtonDisplayText(control) {
   return text;
 }
 
-function controlHasMeaningfulValue(control, field, desiredValue) {
-  if (!control) return false;
-  if (field?.overwriteExisting) return false;
-
-  const tagName = control.tagName.toLowerCase();
-  if (tagName === "input" || tagName === "textarea" || tagName === "select") {
-    const currentValue = getNormalizedControlValue(control);
-    if (!currentValue) return false;
-
-    if (desiredValue == null || desiredValue === "") return true;
-    return normalizeSpace(currentValue) === normalizeSpace(String(desiredValue)) || currentValue !== "";
-  }
-
-  if (field.widget === "listbox" || field.widget === "searchableListbox" || tagName === "button") {
-    return !!getButtonDisplayText(control);
-  }
-
-  return false;
+function existingValueStatus(control, field, desired) {
+  const current = control.tagName === "BUTTON"
+    ? getButtonDisplayText(control)
+    : getNormalizedControlValue(control);
+  if (!current) return null;
+  const expected = control.type === "date" ? formatDateForInput(desired) : String(desired);
+  if (normalizeSpace(current) === normalizeSpace(expected)) return "unchanged";
+  return field.overwriteExisting ? null : "conflicts";
 }
 
 function findSectionByLabelText(labelText) {
@@ -509,21 +499,19 @@ async function setComboboxValue(control, value, field) {
     const options = Array.from(listbox.querySelectorAll('[role="option"]'));
     return options.some((option) => {
       const optionText = getOptionPrimaryText(option);
-      return optionText === normalizedDesired || optionText.startsWith(normalizedDesired);
+      return optionText === normalizedDesired;
     });
   }, 2500, 100);
 
   const options = Array.from(listbox.querySelectorAll('[role="option"]'));
   const exactDisplayMatch = options.find((option) => getOptionPrimaryDisplayText(option) === nextValue.trim());
   const exactMatch = exactDisplayMatch || options.find((option) => getOptionPrimaryText(option) === normalizedDesired);
-  const prefixMatch = options.find((option) => getOptionPrimaryText(option).startsWith(normalizedDesired));
-  const match = exactMatch || prefixMatch;
+  const match = exactMatch;
 
   debugField(field?.label || "Combobox", "options found", {
     count: options.length,
     firstFive: options.slice(0, 5).map((option) => getOptionPrimaryText(option)),
     exactMatch: exactMatch ? getOptionPrimaryText(exactMatch) : null,
-    prefixMatch: prefixMatch ? getOptionPrimaryText(prefixMatch) : null
   });
 
   if (!match) return false;
@@ -589,7 +577,7 @@ function matchesReadingFormatOption(optionText, desiredValue) {
   const option = normalizeSpace(optionText);
   const desired = normalizeSpace(desiredValue);
 
-  if (option === desired || option.includes(desired) || desired.includes(option)) {
+  if (option && (option === desired || option.includes(desired))) {
     return true;
   }
 
@@ -602,7 +590,7 @@ function matchesReadingFormatOption(optionText, desiredValue) {
   }
 
   if (desired === "physical book") {
-    return ["physical", "print", "paperback", "hardcover", "book"].some((term) => option.includes(term));
+    return ["physical", "print", "paperback", "hardcover"].some((term) => option.includes(term));
   }
 
   return false;
@@ -627,32 +615,29 @@ async function setListboxValue(control, desiredValue) {
 }
 
 async function setSearchableListboxValue(control, desiredValue) {
-  const normalizedDesired = normalizeSpace(desiredValue);
-  triggerPointerClick(control);
-  await wait(100);
+  const desired = normalizeSpace(desiredValue);
+  control.click();
+  const popup = () => document.getElementById(control.getAttribute("aria-controls"))
+    || Array.from(document.querySelectorAll('[role="listbox"]')).find(el =>
+      control.id && el.getAttribute("aria-labelledby") === control.id);
+  await waitFor(() => popup()?.querySelector('[role="option"], input'));
+  const panel = popup();
+  if (!panel) return false;
 
-  const listboxId = control.getAttribute("aria-controls");
-  const listbox = (listboxId ? document.getElementById(listboxId) : null)
-    || Array.from(document.querySelectorAll('[role="listbox"]')).find((el) => el.getAttribute("aria-labelledby") === control.id)
-    || null;
-  if (!listbox) return false;
-
-  const searchInput = listbox.querySelector('input[type="text"]');
-  if (searchInput) {
-    await setControlValue(searchInput, desiredValue);
-    await wait(150);
+  const findMatch = () => [...panel.querySelectorAll('[role="option"]')].find(option =>
+    normalizeSpace(option.textContent) === desired || getOptionPrimaryText(option) === desired);
+  const search = panel.querySelector('input[type="text"], input[role="combobox"]');
+  if (!findMatch() && search) {
+    setControlValue(search, desiredValue);
+    await waitFor(findMatch);
   }
-
-  const options = Array.from(listbox.querySelectorAll('[role="option"]'));
-  const exactMatch = options.find((option) => getOptionPrimaryText(option) === normalizedDesired);
-  const prefixMatch = options.find((option) => getOptionPrimaryText(option).startsWith(normalizedDesired));
-  const containsMatch = options.find((option) => getOptionPrimaryText(option).includes(normalizedDesired));
-  const match = exactMatch || prefixMatch || containsMatch;
-  if (!match) return false;
-
-  triggerPointerClick(match);
-  await wait();
-  return true;
+  const match = findMatch();
+  if (!match) {
+    triggerKeyboardEvent(search || panel, "Escape");
+    return false;
+  }
+  match.click();
+  return waitFor(() => getButtonDisplayText(control).includes(desired));
 }
 
 function setSelectValue(control, desiredValue) {
@@ -774,6 +759,23 @@ async function findAvailableControl(field, usedControls) {
 }
 
 async function fillField(field, details, report, usedControls) {
+  if (field.label === "Cover") {
+    if (!details.img) return;
+    if (findSectionByLabelText(field.sectionLabel)?.querySelector("img")) {
+      report.unchanged.push(field.label);
+      return;
+    }
+  }
+  if (field.label === "Contributors") {
+    const people = getContributors(details);
+    if (!people.length) return;
+    const section = findSectionByLabelText(field.sectionLabel);
+    if (section && people.every(person => sectionHasContributor(section, person))) {
+      report.unchanged.push(field.label);
+      return;
+    }
+  }
+  if (field.label === "Series" && !details.Series && details["Series Place"] == null) return;
   if (typeof field.customHandler === "function") {
     const success = await field.customHandler(details, field, usedControls);
     if (success) {
@@ -787,81 +789,40 @@ async function fillField(field, details, report, usedControls) {
   let value = typeof field.value === "function" ? field.value(details) : details[field.value];
   if (value == null || value === "") return;
 
-  const values = field.multiple
-    ? (Array.isArray(value) ? value : [value]).filter((item) => item != null && item !== "")
-    : [value];
-
-  let successCount = 0;
-
-  for (let index = 0; index < values.length; index += 1) {
-    const currentValue = values[index];
-    if (field.multiple && index > 0 && field.sectionLabel && field.activateButtonText) {
-      const section = findSectionByLabelText(field.sectionLabel);
-      const button = section ? findButtonByText(section, field.activateButtonText) : null;
-      if (button) {
-        button.click();
-        await wait(100);
-      }
-    }
-
-    const control = await findAvailableControl(field, usedControls);
-    debugField(field.label, "resolved control", control ? {
-      tag: control.tagName,
-      type: control.getAttribute("type"),
-      id: control.id,
-      role: control.getAttribute("role"),
-      widget: field.widget || null,
-      value: currentValue
-    } : { found: false, value: currentValue });
-    if (!control) {
-      continue;
-    }
-
-    if (controlHasMeaningfulValue(control, field, currentValue)) {
-      if (!field.multiple) {
-        usedControls.add(control);
-      }
-      successCount += 1;
-      continue;
-    }
-
-    const tagName = control.tagName.toLowerCase();
-    const success = tagName === "select"
-      ? setSelectValue(control, currentValue)
-      : field.widget === "searchableListbox"
-        ? await setSearchableListboxValue(control, currentValue)
-      : field.widget === "listbox"
-        ? await setListboxValue(control, currentValue)
-      : control.getAttribute("role") === "combobox"
-        ? await setComboboxValue(control, currentValue, field)
-        : await setControlValueWithRetry(control, currentValue, 3, field.label);
-
-    if (success) {
-      debugField(field.label, "success", {
-        finalValue: control.value,
-        controlType: control.getAttribute("type"),
-        widget: field.widget || null,
-        value: currentValue
-      });
-      if (!field.multiple) {
-        usedControls.add(control);
-      }
-      successCount += 1;
-    } else {
-      debugField(field.label, "failed", {
-        finalValue: control.value,
-        controlType: control.getAttribute("type"),
-        widget: field.widget || null,
-        value: currentValue
-      });
+  if (field.label === "Publisher") {
+    const section = findSectionByLabelText(field.sectionLabel);
+    if (section && findButtonByText(section, "Change")) {
+      const matches = section.innerText.split("\n").some(line => normalizeSpace(line) === normalizeSpace(value));
+      report[matches ? "unchanged" : "conflicts"].push(field.label);
+      return;
     }
   }
 
-  if (successCount > 0) {
-    report.filled.push(field.label);
-  } else {
+  const control = await findAvailableControl(field, usedControls);
+  if (!control) {
     report.missing.push(field.label);
+    return;
   }
+  usedControls.add(control);
+  const status = existingValueStatus(control, field, value);
+  if (status) {
+    report[status].push(field.label);
+    return;
+  }
+
+  let success;
+  if (control.tagName === "SELECT") {
+    success = setSelectValue(control, value);
+  } else if (field.widget === "listbox") {
+    success = await setListboxValue(control, value);
+  } else if (field.widget === "searchableListbox") {
+    success = await setSearchableListboxValue(control, value);
+  } else if (control.getAttribute("role") === "combobox") {
+    success = await setComboboxValue(control, value, field);
+  } else {
+    success = await setControlValueWithRetry(control, value, 3, field.label);
+  }
+  report[success ? "filled" : "missing"].push(field.label);
 }
 
 function getContributors(details) {
@@ -882,6 +843,14 @@ function getContributors(details) {
 function sectionHasContributor(section, contributor) {
   const desiredName = normalizeSpace(contributor.name);
   const desiredRole = normalizeSpace(contributor.role || "Author");
+  for (const row of section.querySelectorAll("li")) {
+    const remove = row.querySelector('button[aria-label^="Remove "]');
+    if (normalizeSpace(remove?.getAttribute("aria-label")) !== "remove " + desiredName) continue;
+    const roles = row.querySelectorAll('button[aria-label^="Contributor role:"]');
+    if ([...roles].some(button => normalizeSpace(button.getAttribute("aria-label"))
+      .split(". click")[0] === "contributor role: " + desiredRole)) return true;
+  }
+
   const rows = Array.from(section.querySelectorAll(".flex.flex-row.gap-4.mt-4"));
 
   return rows.some((row) => {
@@ -904,25 +873,10 @@ async function fillContributors(details, field) {
   const contributors = getContributors(details);
   if (contributors.length === 0) return false;
 
-  let successCount = 0;
-
-  for (let index = 0; index < contributors.length; index += 1) {
-    const contributor = contributors[index];
+  let addedCount = 0;
+  for (const contributor of contributors) {
     const section = findSectionByLabelText(field.sectionLabel);
-    if (!section) continue;
-
-    if (sectionHasContributor(section, contributor)) {
-      successCount += 1;
-      continue;
-    }
-
-    if (index > 0) {
-      const addButton = findButtonByText(section, field.activateButtonText);
-      if (addButton) {
-        addButton.click();
-        await wait(125);
-      }
-    }
+    if (!section || sectionHasContributor(section, contributor)) continue;
 
     const control = await findAvailableControl(field, new Set());
     if (!control) continue;
@@ -938,18 +892,21 @@ async function fillContributors(details, field) {
     const desiredRole = contributor.role || "Author";
     if (normalizeSpace(desiredRole) !== "author") {
       const refreshedSection = findSectionByLabelText(field.sectionLabel);
-      const roleButtons = Array.from(refreshedSection?.querySelectorAll('button[aria-haspopup="listbox"]') || []);
-      const roleButton = roleButtons[roleButtons.length - 1] || null;
-      if (roleButton) {
-        const roleSet = await setButtonListboxValue(roleButton, desiredRole);
-        if (!roleSet) continue;
-      }
+      const row = [...refreshedSection.querySelectorAll("li")].findLast(item =>
+        normalizeSpace(item.querySelector('[aria-label^="Remove "]')?.getAttribute("aria-label"))
+          === "remove " + normalizeSpace(contributor.name));
+      const roleButton = row?.querySelector('button[aria-label^="Contributor role:"]')
+        || [...refreshedSection.querySelectorAll('button[aria-haspopup="listbox"]')].at(-1);
+      if (!roleButton) continue;
+      const roleSet = roleButton.getAttribute("aria-haspopup") === "dialog"
+        ? await setSearchableListboxValue(roleButton, desiredRole)
+        : await setButtonListboxValue(roleButton, desiredRole);
+      if (!roleSet) continue;
     }
-
-    successCount += 1;
+    addedCount += 1;
   }
 
-  return successCount > 0;
+  return addedCount > 0;
 }
 
 async function fillBookSeries(details, field) {
@@ -1075,7 +1032,7 @@ function getEditionFields() {
     {
       label: "Contributors",
       sectionLabel: "Authors & Contributions",
-      activateButtonText: "Add more?",
+      activateButtonText: "Add contributor",
       selector: 'input[role="combobox"][placeholder="Search for an author..."]',
       comboboxStrategy: "matched-option-enter",
       customHandler: fillContributors,
@@ -1105,7 +1062,7 @@ function getEditionFields() {
       label: "Language",
       value: "Language",
       sectionLabel: "Primary Language",
-      selector: 'button[aria-haspopup="listbox"]',
+      selector: 'button[aria-haspopup="dialog"], button[aria-haspopup="listbox"]',
       widget: "searchableListbox",
       keywords: ["language"]
     },
@@ -1113,7 +1070,7 @@ function getEditionFields() {
       label: "Country",
       value: "Country",
       sectionLabel: "Country",
-      selector: 'button[aria-haspopup="listbox"]',
+      selector: 'button[aria-haspopup="dialog"], button[aria-haspopup="listbox"]',
       widget: "searchableListbox",
       keywords: ["country"]
     }
@@ -1122,7 +1079,7 @@ function getEditionFields() {
 
 /**
  * @param {Record<string, any>} details
- * @returns {{target: "book" | "edition", filled: string[], missing: string[]}}
+ * @returns {Promise<{target: string, filled: string[], unchanged: string[], conflicts: string[], missing: string[], isbnInUse?: boolean}>}
  */
 export async function fillHardcoverForm(details) {
   const target = getHardcoverEditTarget(window.location.href);
@@ -1130,7 +1087,7 @@ export async function fillHardcoverForm(details) {
     throw new Error("This is not a supported Hardcover edit page.");
   }
 
-  const report = { target, filled: [], missing: [] };
+  const report = { target, filled: [], unchanged: [], conflicts: [], missing: [] };
   const fields = target === "book" ? getBookFields() : getEditionFields();
   const usedControls = new Set();
 
@@ -1138,9 +1095,13 @@ export async function fillHardcoverForm(details) {
     await fillField(field, details, report, usedControls);
   }
 
-  if (report.filled.length === 0) {
+  if (!report.filled.length && !report.unchanged.length && !report.conflicts.length && !report.missing.length) {
     throw new Error(`No matching ${target} form fields were found on this page.`);
   }
 
+  if (target === "edition") {
+    const isbnSection = findSectionByLabelText("This edition has no ISBN");
+    report.isbnInUse = /this isbn is in use/i.test(isbnSection?.innerText || "");
+  }
   return report;
 }
