@@ -1,14 +1,14 @@
-import { addContributor, cleanText, collectObject, getCoverData, getFormattedText, logMarian, normalizeReadingFormat } from "../shared/utils.js";
+import { addContributor, cleanText, collectObject, fetchBackground, getCoverData, getFormattedText, logMarian, normalizeReadingFormat } from "../shared/utils.js";
 import { Extractor } from "./AbstractExtractor.js"
 
-const API_ROOT = "https://api.mangadex.org/";
+const API_ROOT = "https://api.mangadex.org";
 
 class mangaDexScraper extends Extractor {
   get _name() { return "MangaDex Extractor"; }
 
   needsReload = false;
   _sitePatterns = [
-    /https:\/\/mangadex\.org\/title\/(.*)\//
+    /https:\/\/mangadex\.org\/title\/([^/?#]+)(?:\/|$)/
   ];
 
   async getDetails() {
@@ -21,8 +21,8 @@ class mangaDexScraper extends Extractor {
     url.searchParams.append("includes[]", "author");
     url.searchParams.append("includes[]", "artist");
 
-    const resp = await fetch(url);
-    const json = await resp.json();
+    const raw = await fetchBackground(url.toString());
+    const json = JSON.parse(raw);
     if (json.result !== "ok" || !json.data) {
       logMarian("error getting data", json);
       throw new Error("Error getting manga");
