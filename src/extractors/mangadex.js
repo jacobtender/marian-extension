@@ -77,9 +77,8 @@ class mangaDexScraper extends Extractor {
     }
     if (contributors.length > 0) details["Contributors"] = contributors;
 
-    // if (attr.tags) {
-    //   details["Tags"] = attr.tags.map(t => cleanText(t.attributes.name.en));
-    // }
+    const tags = (attr.tags ?? []).map(tag => cleanText(tag.attributes?.name?.en)).filter(Boolean);
+    if (tags.length) details.Tags = [...new Set(tags)];
 
     let coverPromise = Promise.resolve({});
     const coverRel = data.relationships.find(r => r.type === "cover_art");

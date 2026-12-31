@@ -53,6 +53,57 @@
       margin-bottom: 6px;
     }
 
+    .external-links {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid #4d5b71;
+    }
+
+    .external-links h2 {
+      font-size: 13px;
+      margin: 0 0 8px;
+    }
+
+    .external-links > div {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .external-links a {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #334155;
+      padding: 6px 9px;
+      border-radius: var(--border-radius);
+      text-decoration: none;
+      overflow-wrap: anywhere;
+    }
+
+    .external-links img {
+      width: 16px;
+      height: 16px;
+      object-fit: contain;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+
+    .external-links img[src$="app.thestorygraph.com.ico"] {
+      background: #f8fafc;
+    }
+
+    .external-links a:hover, .external-links a:focus-visible {
+      background: #475569;
+      text-decoration: underline;
+    }
+
+    .related-ids summary {
+      margin: 10px 0 6px;
+      color: #cbd5e1;
+      cursor: pointer;
+    }
+
     .warning {
       color: #E9D502;
     }
@@ -367,6 +418,55 @@
       font-weight: 500;
       color: #eee;
       margin-bottom: 8px;
+    }
+
+    .format-picker {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+      font-weight: bold;
+    }
+
+    .format-picker select {
+      flex: 1;
+      min-width: 0;
+      padding: 6px;
+      border: 1px solid #64748b;
+      border-radius: var(--border-radius);
+      background: #283549;
+      color: white;
+      font: inherit;
+      font-weight: normal;
+    }
+
+    .format-status:not(:empty) {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 10px;
+      padding: 12px;
+      border-radius: var(--border-radius);
+      background: var(--highlight-background);
+      color: #cbd5e1;
+      line-height: 1.5;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .format-status.loading::before {
+        content: '';
+        width: 11px;
+        height: 11px;
+        border: 2px solid #64748b;
+        border-top-color: #f1f5f9;
+        border-radius: 50%;
+        animation: format-spin 0.8s linear infinite;
+      }
+    }
+
+    @keyframes format-spin {
+      to { transform: rotate(360deg); }
     }
 
     .setting-item select,

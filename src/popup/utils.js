@@ -136,7 +136,7 @@ export function normalizeDetails(details, settings, inplace = true) {
   // Set ASIN for physical books
   if (details["Reading Format"] === "Physical Book" && !details["ASIN"] && !!details["ISBN-10"] && details["ISBN-10-valid"]) {
     // for physical books the ASIN is the isbn-10
-    details["ASIN"] = details["ISBN-10"];
+    details["ASIN"] = details["ISBN-10"].replaceAll("-", "");
   }
 
   // Insert country (or language) from ISBN if not present
@@ -216,10 +216,15 @@ export function normalizeDetails(details, settings, inplace = true) {
     throw "Not implemented";
   }
 
+  if (!settings.showGenresAndTags) {
+    delete details.Genres;
+    delete details.Tags;
+  }
+
   // filter out non hardcover
   if (settings.filterNonHardcover) {
     Object.keys(details).forEach((key) => {
-      if (!hardcoverKeys.includes(key)) {
+      if (!hardcoverKeys.includes(key) && key !== "ISBN-mismatch") {
         delete details[key];
       }
     });
@@ -231,7 +236,8 @@ export function normalizeDetails(details, settings, inplace = true) {
       // ignore non hardcover fields
       if (!hardcoverKeys.includes(key)) return;
 
-      if (details[key] == undefined) {
+      const value = details[key];
+      if (value == null || (typeof value === "string" && !value.trim())) {
         delete details[key];
       }
     });

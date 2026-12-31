@@ -48,7 +48,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         showDetails();
         const detailsEl = document.getElementById('details');
         if (detailsEl) detailsEl.innerHTML = "";
-        await renderDetails(details);
+        await renderDetails(details, tab.id);
 
         setLastFetchedUrl(tab?.url || "");
         getCurrentTab().then((activeTab) => {

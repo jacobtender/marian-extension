@@ -200,3 +200,18 @@ In the event where a new group is registered, the [groups.json](./src/shared/gro
 ```bash
 npm run update-groups
 ```
+
+### Adding a publisher search
+
+Add a record to [publishers.json](src/shared/publishers.json) and place its favicon in [the favicon directory](src/icons/third-party/favicons). Use an empty `imprints` array if the publisher has no alternate names. Marian matches the whole publisher name after normalizing case, punctuation and spacing.
+
+```json
+{
+  "name": "Example Press",
+  "imprints": ["Example Audio"],
+  "searchUrl": "https://example.org/search?q={title}&author={author}",
+  "favicon": "example.org.png"
+}
+```
+
+Use `{title}`, `{author}` (first credited author), or `{isbn}` (validated ISBN-13 without hyphens) in the URL path or query. Marian encodes the values and hides the link if any required value is missing. Run `node --test` to check for duplicate names, unsupported placeholders and missing icons, then run `npm run build`.

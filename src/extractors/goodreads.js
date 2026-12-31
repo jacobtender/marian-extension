@@ -1,5 +1,5 @@
 import { Extractor } from './AbstractExtractor.js';
-import { logMarian, getCoverData, addContributor, cleanText, normalizeReadingFormat, collectObject, getFormattedText } from '../shared/utils.js';
+import { getCoverData, addContributor, cleanText, normalizeReadingFormat, collectObject, getFormattedText } from '../shared/utils.js';
 
 class goodreadsScraper extends Extractor {
   get _name() { return "GoodReads Extractor"; }
@@ -11,7 +11,7 @@ class goodreadsScraper extends Extractor {
   async getDetails() {
     const imgEl = document.querySelector('.BookCover__image img');
     const imgUrl = imgEl?.src;
-    const coverData = imgUrl.includes("no-cover.png") ? null : getCoverData(imgUrl);
+    const coverData = !imgUrl || imgUrl.includes("no-cover.png") ? null : getCoverData(imgUrl);
 
     const bookDetails = {};
 
@@ -21,9 +21,19 @@ class goodreadsScraper extends Extractor {
 
     bookDetails["Title"] = cleanText(document.querySelector('[data-testid="bookTitle"]')?.innerText);
 
-    const bookData = getBookDataObject();
-    // logMarian("data: ", bookData);
-    getBookDetails(bookData, bookDetails);
+    const apollo = parseScript(document.querySelector('#__NEXT_DATA__'))?.props?.pageProps?.apolloState;
+    const book = findBook(apollo, sourceId);
+    if (book) getBookDetails(apollo, book, bookDetails);
+    if (!book?.details || !bookDetails.Contributors || !bookDetails.Title) {
+      const fallback = getPageDetails();
+      for (const [key, value] of Object.entries(fallback)) {
+        if (!bookDetails[key]) bookDetails[key] = value;
+      }
+    }
+
+    const genres = Array.from(document.querySelectorAll('[data-testid="genresList"] a[href*="/genres/"]'),
+      link => cleanText(link.textContent)).filter(Boolean);
+    if (genres.length) bookDetails.Genres = [...new Set(genres)];
 
     const descriptionEl = document.querySelector('[data-testid="contentContainer"] .Formatted');
     bookDetails["Description"] = descriptionEl ? getFormattedText(descriptionEl) : null;
@@ -32,8 +42,6 @@ class goodreadsScraper extends Extractor {
 
     if (bookDetails["Edition Format"]?.toLowerCase() === "kindle edition") bookDetails["Edition Format"] = "Kindle";
     if (bookDetails["Edition Format"]?.toLowerCase() === "audible audio") bookDetails["Edition Format"] = "Audible";
-
-    // logMarian("bookDetails", bookDetails);
 
     return collectObject([
       coverData,
@@ -46,32 +54,77 @@ class goodreadsScraper extends Extractor {
  * Extracts the Goodreads book ID from a Goodreads book URL.
  */
 function getGoodreadsBookIdFromUrl(url) {
-  const regex = /goodreads\.com\/(?:\w+\/)?book\/show\/(\d+)(?:[.\-/]|$)/i;
-  const match = url.match(regex);
-  return match ? match[1] : null;
+  return new URL(url).pathname.match(/\/book\/show\/(\d+)/i)?.[1];
 }
 
-function getBookDataObject() {
-  const el = document.querySelector("script#__NEXT_DATA__");
-  const json = JSON.parse(el.innerText);
-  const apolloData = json?.props?.pageProps?.apolloState;
-  if (!apolloData) throw new Error("Failed to fetch apollo data");
-  return apolloData;
+function parseScript(script) {
+  if (!script) return;
+  try {
+    return JSON.parse(script.textContent);
+  } catch {
+    // An incomplete script should not prevent extraction from the page.
+    return undefined;
+  }
 }
 
-function getBookDetails(apolloData, bookDetails) {
-  const rootQuery = apolloData["ROOT_QUERY"];
-  if (rootQuery == undefined) throw new Error("root query is missing");
+function findBook(apollo, id) {
+  if (!apollo) return;
+  const query = apollo.ROOT_QUERY ?? {};
+  const key = Object.keys(query).find(k => k.startsWith('getBookByLegacyId'));
+  const book = apollo[query[key]?.__ref];
+  if (book && (book.legacyId == null || String(book.legacyId) === id)) return book;
 
-  const bookQueryKey = Object.keys(rootQuery).find(i => i.includes("getBookByLegacyId"));
-  if (bookQueryKey == undefined) throw new Error("failed to find book id query");
+  // The query can be absent even when its result remains in the normalized cache.
+  // Match the edition explicitly so we never pick a recommendation.
+  return Object.values(apollo).find(item =>
+    item?.__typename === 'Book' && String(item.legacyId) === id
+  );
+}
 
-  const bookDataKey = rootQuery[bookQueryKey]["__ref"];
-  if (bookDataKey == undefined) throw new Error("failed to find book details id");
+function getPageDetails() {
+  const details = {};
+  const book = Array.from(document.querySelectorAll('script[type="application/ld+json"]'), parseScript)
+    .find(item => item?.['@type'] === 'Book') ?? {};
+  const format = cleanText(document.querySelector('[data-testid="pagesFormat"]')?.textContent);
+  const pages = format.match(/^([\d,]+) pages?(?:, |$)/i);
+  const pageCount = book.numberOfPages || (pages && Number(pages[1].replaceAll(',', '')));
+  if (pageCount > 0) details.Pages = pageCount;
+  if (book.name) details.Title = book.name;
+  details['Edition Format'] = (pages ? format.slice(pages[0].length) : format) || book.bookFormat;
+  if (book.inLanguage) details.Language = book.inLanguage;
+  const isbn = String(book.isbn ?? '').replace(/[-\s]/g, '');
+  if (/^\d{13}$/.test(isbn)) details['ISBN-13'] = isbn;
+  if (/^\d{9}[\dX]$/i.test(isbn)) details['ISBN-10'] = isbn;
 
-  const bookData = apolloData[bookDataKey];
-  // logMarian("details", bookData);
+  const contributors = [];
+  for (const link of document.querySelectorAll('.BookPageMetadataSection__contributor .ContributorLink')) {
+    const name = cleanText(link.querySelector('.ContributorLink__name')?.textContent);
+    const role = cleanText(link.querySelector('.ContributorLink__role')?.textContent).replace(/[()]/g, '');
+    if (name) addContributor(contributors, name, role || 'Author');
+  }
+  if (!contributors.length) {
+    const authors = Array.isArray(book.author) ? book.author : [book.author];
+    for (const author of authors) {
+      if (author?.name) addContributor(contributors, cleanText(author.name), 'Author');
+    }
+  }
+  if (contributors.length) details.Contributors = contributors;
 
+  const series = cleanText(document.querySelector('.BookPageTitleSection a[href*="/series/"]')?.textContent);
+  if (series) {
+    const [title, position] = series.split(/\s+#/);
+    details.Series = title;
+    if (position) details['Series Place'] = position;
+  }
+
+  const published = document.querySelector('[data-testid="publicationInfo"]')?.textContent;
+  if (published?.startsWith('First published ')) {
+    details['Original Publication date'] = published.slice('First published '.length);
+  }
+  return details;
+}
+
+function getBookDetails(apolloData, bookData, bookDetails) {
   // book details
   const details = bookData?.details;
   if (details) {
@@ -102,7 +155,7 @@ function getBookDetails(apolloData, bookDetails) {
   // contributors
   let contributors = [];
 
-  [bookData.primaryContributorEdge, ...bookData.secondaryContributorEdges].forEach(contributor => {
+  [bookData.primaryContributorEdge, ...(bookData.secondaryContributorEdges ?? [])].filter(Boolean).forEach(contributor => {
     try {
       const { name, role } = getContributor(apolloData, contributor);
       addContributor(contributors, cleanText(name), role);

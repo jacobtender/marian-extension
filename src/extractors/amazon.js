@@ -1,4 +1,5 @@
 import { addContributor, cleanText, collectObject, fetchBackground, getCoverData, getFormattedText, logMarian, normalizeReadingFormat } from '../shared/utils.js';
+import { amazonFormats, listingAsin } from '../shared/amazonFormats.js';
 import { Extractor } from "./AbstractExtractor.js"
 import { getRegion, fetchAudnexusApiDetails, fetchAudibleApiDetails } from './audible.js';
 
@@ -30,14 +31,44 @@ class amazonScraper extends Extractor {
   ];
 
   async getDetails() {
-    const coverData = getCover();
-    const bookDetails = getDetailBullets();
-    const audibleDetails = getAudibleDetails();
-    const contributors = extractAmazonContributors();
+    const asin = listingAsin(location.pathname);
+    const details = await this.extract(document, asin);
+    const options = amazonFormats(document, asin, details['Edition Format']);
+    if (options.length > 1) details.amazonOptions = options;
+    return details;
+  }
 
-    bookDetails["Edition Format"] ||= getSelectedFormat() || '';
-    bookDetails["Title"] = cleanText(document.querySelector('#productTitle')?.innerText);
-    bookDetails["Description"] = getBookDescription() || '';
+  async getAmazonEdition(asin) {
+    const options = amazonFormats(document, listingAsin(location.pathname), getSelectedFormat(document));
+    if (!options.some(option => option.ASIN === asin)) throw new Error('Unknown Amazon edition');
+
+    const response = await fetch(new URL('/dp/' + asin, location.origin), {
+      mode: 'same-origin', signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok || listingAsin(new URL(response.url).pathname) !== asin) {
+      throw new Error('Amazon did not return the requested edition');
+    }
+
+    const root = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const selected = root.querySelector('[id^="media_format_"].a-button-selected')?.closest('li[data-asin]');
+    const actual = selected?.dataset.asin || root.querySelector('input#ASIN')?.value;
+    if (!root.querySelector('#productTitle')?.textContent.trim() || (actual && actual !== asin)) {
+      throw new Error('Amazon edition unavailable');
+    }
+    const details = await this.extract(root, asin);
+    if (details.ASIN !== asin) throw new Error('Amazon edition mismatch');
+    return details;
+  }
+
+  async extract(root, pageAsin) {
+    const coverData = getCover(root);
+    const bookDetails = getDetailBullets(root);
+    const audibleDetails = getAudibleDetails(root);
+    const contributors = extractAmazonContributors(root);
+
+    bookDetails["Edition Format"] ||= getSelectedFormat(root) || '';
+    bookDetails["Title"] = cleanText(root.querySelector('#productTitle')?.innerText);
+    bookDetails["Description"] = getBookDescription(root) || '';
     bookDetails["Contributors"] = contributors;
 
     // TODO: get the goodreads id for the novel
@@ -67,23 +98,19 @@ class amazonScraper extends Extractor {
       bookDetails["Edition Information"] = edition || version;
     }
 
-    // If the isbn10 is the isbn13 and is in the ASIN
-    const isbn10 = bookDetails["ISBN-10"]?.replace("-", "");
-    const isbn13 = bookDetails["ISBN-13"]?.replace("-", "");
-    const asin = bookDetails["ASIN"] ?? audibleDetails["ASIN"];
-    if (
-      isbn10 != null &&
-      isbn13 != null &&
-      asin != null &&
-      asin.length === 10 &&
-      isbn10.length === 13 &&
-      isbn10 === isbn13 &&
-      !/[a-z]/i.test(asin)
-    ) {
-      bookDetails["ISBN-10"] = asin;
+    // The Audible table may refer to a different identifier than the Amazon listing.
+    const asin = bookDetails["ASIN"] || pageAsin || audibleDetails["ASIN"];
+
+    // Amazon sometimes repeats the ISBN-13 in both fields. Let the sidebar
+    // derive a missing ISBN-10 when the listing uses a non-ISBN ASIN.
+    const isbn10 = bookDetails["ISBN-10"]?.replaceAll("-", "");
+    const isbn13 = bookDetails["ISBN-13"]?.replaceAll("-", "");
+    if (isbn10?.length === 13 && isbn10 === isbn13) {
+      if (/^\d{9}[0-9X]$/.test(asin)) bookDetails["ISBN-10"] = asin;
+      else delete bookDetails["ISBN-10"];
     }
 
-    const audibleAsin = getAudibleAsin();
+    const audibleAsin = getAudibleAsin(root);
     let apiPromise = {};
     if (audibleAsin &&
       (bookDetails["Reading Format"] === "Audiobook" || audibleDetails["Reading Format"] === "Audiobook")
@@ -124,11 +151,11 @@ async function fetchApiDetails(asin, audibleDetails) {
   ])
 }
 
-async function getCover() {
-  const imgEl = document.querySelector("#landingImage, #imgTagWrapperId img"); // same element
-  const imgEl2 = document.querySelector("#imgBlkFront");
-  const imgEl3 = document.querySelector("#ebooksImgBlkFront");
-  const imgAudible = document.querySelector('#audibleProductImage img');
+async function getCover(root) {
+  const imgEl = root.querySelector("#landingImage, #imgTagWrapperId img"); // same element
+  const imgEl2 = root.querySelector("#imgBlkFront");
+  const imgEl3 = root.querySelector("#ebooksImgBlkFront");
+  const imgAudible = root.querySelector('#audibleProductImage img');
 
   const covers = new Set();
 
@@ -171,8 +198,8 @@ function getHighResImageUrl(src) {
   return src.replace(/\._[^.]+(?=\.)/, '');
 }
 
-function getDetailBullets() {
-  const bullets = document.querySelectorAll('#detailBullets_feature_div li');
+function getDetailBullets(root) {
+  const bullets = root.querySelectorAll('#detailBullets_feature_div li');
   const details = {};
 
   bullets.forEach(li => {
@@ -225,7 +252,7 @@ function getDetailBullets() {
 
 
   // Double check book series
-  const series = document.querySelector("div[data-feature-name='seriesBulletWidget'] a")
+  const series = root.querySelector("div[data-feature-name='seriesBulletWidget'] a")
   if (!details["Series"] && series != undefined) {
     const match = cleanText(series.textContent).match(/Book (\d+) of \d+: (.+)/i);
     if (match) {
@@ -251,8 +278,8 @@ function getDetailBullets() {
 }
 
 // This might be deprecated
-function getAudibleDetails() {
-  const table = document.querySelector('#audibleProductDetails table');
+function getAudibleDetails(root) {
+  const table = root.querySelector('#audibleProductDetails table');
   if (!table) return {};
 
   const details = {};
@@ -304,19 +331,19 @@ function getAudibleDetails() {
   return details;
 }
 
-function getBookDescription() {
-  const container = document.querySelector('#bookDescription_feature_div .a-expander-content');
+function getBookDescription(root) {
+  const container = root.querySelector('#bookDescription_feature_div .a-expander-content');
   if (!container) return '';
 
   return getFormattedText(container);
 }
 
-function getAudibleAsin() {
+function getAudibleAsin(root) {
   // 1. Check hidden input
-  const hiddenInput = document.querySelector('input[name="audibleASIN"]');
+  const hiddenInput = root.querySelector('input[name="audibleASIN"]');
   if (hiddenInput?.value) return hiddenInput.value;
   // 2. Check Sample Player JSON
-  const samplePlayer = document.querySelector('[data-play-audiosample-cloud-player]');
+  const samplePlayer = root.querySelector('[data-play-audiosample-cloud-player]');
   if (samplePlayer) {
     try {
       const config = JSON.parse(samplePlayer.dataset.playAudiosampleCloudPlayer);
@@ -326,24 +353,27 @@ function getAudibleAsin() {
     } catch { }
   }
   // 3. Check Swatches
-  const audioSwatch = Array.from(document.querySelectorAll('#tmmSwatches .swatchElement'))
+  const audioSwatch = Array.from(root.querySelectorAll('#tmmSwatches .swatchElement'))
     .find(el => el.textContent.toLowerCase().includes('audiobook') || el.textContent.toLowerCase().includes('audible'));
 
   return audioSwatch?.dataset.asin || audioSwatch?.dataset.defaultasin || null;
 }
 
-function getSelectedFormat() {
-  const selected = document.querySelector('#tmmSwatches .swatchElement.selected .slot-title span[aria-label]');
+function getSelectedFormat(root) {
+  const format = root.querySelector('[id^="media_format_"].a-button-selected .swatch-title-text');
+  if (format?.textContent.trim()) return cleanText(format.textContent);
+
+  const selected = root.querySelector('#tmmSwatches .swatchElement.selected .slot-title span[aria-label]');
   if (selected) {
     return cleanText(selected.getAttribute('aria-label')?.replace(' Format:', ''));
   }
   return null;
 }
 
-function extractAmazonContributors() {
+function extractAmazonContributors(root) {
   const contributors = [];
 
-  const authorSpans = document.querySelectorAll('#bylineInfo .author');
+  const authorSpans = root.querySelectorAll('#bylineInfo .author');
   authorSpans.forEach(span => {
     const name = cleanText(span.querySelector('a')?.innerText);
     const roleText = cleanText(span.querySelector('.contribution span')?.innerText);
