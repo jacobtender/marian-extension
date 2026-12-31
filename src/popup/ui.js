@@ -83,7 +83,7 @@ function renderRow(container, key, value) {
   // Label
   const label = document.createElement('span');
   label.className = 'label';
-  label.textContent = (key === 'title') ? 'Title:' : `${key}:`;
+  label.textContent = key === 'ASIN' ? 'Amazon ASIN:' : `${key}:`;
   div.appendChild(label);
   addText(' ');
 
@@ -121,7 +121,7 @@ function renderRow(container, key, value) {
     flatList.forEach((item, i) => {
       addSpan(item.id, 'value mapping-id');
       addText(" (");
-      addSpan(item.source, 'value mapping-name');
+      addSpan(item.source === 'Audible' ? 'Audible ASIN' : item.source, 'value mapping-name', item.source);
       addText(")");
       if (i !== flatList.length - 1) addText(', ');
     });

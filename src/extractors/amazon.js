@@ -70,7 +70,9 @@ class amazonScraper extends Extractor {
     // If the isbn10 is the isbn13 and is in the ASIN
     const isbn10 = bookDetails["ISBN-10"]?.replace("-", "");
     const isbn13 = bookDetails["ISBN-13"]?.replace("-", "");
-    const asin = bookDetails["ASIN"] ?? audibleDetails["ASIN"];
+    // The Audible table may refer to a different identifier than the Amazon listing.
+    const listingAsin = location.pathname.match(/\/(?:dp|gp\/product)\/([A-Z0-9]{10})(?:\/|$)/)?.[1];
+    const asin = bookDetails["ASIN"] || listingAsin || audibleDetails["ASIN"];
     if (
       isbn10 != null &&
       isbn13 != null &&
