@@ -1,11 +1,14 @@
+import { fieldFeedback, fillSummary } from "./fillSummary.js";
 import { bookUrl, faviconUrl, relatedMappings } from "./bookLinks.js";
 import { publisherLink } from "./publisherLinks.js";
 import { getInstallSource } from "../shared/installSource.js";
 import { runtime } from "../shared/utils.js";
-import { tryGetDetails } from "./messaging.js";
+import { tryGetDetails, fillHardcoverFormInTab } from "./messaging.js";
 import { buildBugReportUrl } from "./bugReport.js";
 import { isAllowedUrl, normalizeUrl } from "../extractors";
-import { getISBN13CheckDigit, setLastFetchedUrl, getLastFetchedUrl, getCurrentTab, SetupSettings, getLocalDateFormat, orderedKeys, normalizeDetails, notifyBackground } from "./utils.js";
+import { getISBN13CheckDigit, setLastFetchedUrl, getLastFetchedUrl, getCurrentTab, SetupSettings, getLocalDateFormat, orderedKeys, normalizeDetails, notifyBackground, setLastFetchedDetails, getLastFetchedDetails } from "./utils.js";
+import { getHardcoverEditTarget, isHardcoverEditUrl } from "../shared/hardcover";
+
 
 const settingsManager = SetupSettings(document.querySelector("#settings"), {
   hyphenateIsbn: {
@@ -143,6 +146,39 @@ async function renderExternalLinks(container, details, autoRelatedIds) {
   }
 }
 
+function fieldLabel(key, compact = false) {
+  const label = document.createElement('span');
+  label.className = compact ? 'label compact-label' : 'label';
+  label.dataset.field = key;
+  label.textContent = (key === 'ASIN' ? 'Amazon ASIN' : key) + (compact ? '' : ':');
+  return label;
+}
+
+// Ignore a late response if the sidebar has switched sources, editions or tabs.
+let fillRevision = 0;
+function clearFillFeedback() {
+  fillRevision++;
+  for (const label of detailsBox()?.querySelectorAll('[data-fill-result]') ?? []) {
+    delete label.dataset.fillResult;
+    label.removeAttribute('title');
+  }
+  const status = statusBox();
+  if (status?.hasAttribute('data-fill-status')) {
+    status.removeAttribute('data-fill-status');
+    status.style.display = 'none';
+  }
+}
+
+function highlightFillResults(result) {
+  const feedback = fieldFeedback(result);
+  for (const label of detailsBox().querySelectorAll('.label[data-field]')) {
+    const entry = feedback.get(label.dataset.field);
+    if (!entry) continue;
+    label.dataset.fillResult = entry.status;
+    label.title = entry.title;
+  }
+}
+
 function renderRow(container, key, value) {
   const div = document.createElement('div');
   div.className = 'row';
@@ -150,11 +186,7 @@ function renderRow(container, key, value) {
   const addText = (text) => div.appendChild(document.createTextNode(text));
   const addSpan = (text, className, copyValue) => createSpan(div, text, className, copyValue);
 
-  // Label
-  const label = document.createElement('span');
-  label.className = 'label';
-  label.textContent = key === 'ASIN' ? 'Amazon ASIN:' : `${key}:`;
-  div.appendChild(label);
+  div.appendChild(fieldLabel(key));
   addText(' ');
 
   // Data
@@ -229,7 +261,11 @@ export async function renderDetails(details, tabId) {
   const content = document.createElement('div');
   container.replaceChildren(content);
   let current = amazonOptions ? shared : { ...shared, ...options[0] };
-  const render = () => renderDetailsWithSettings(current, settings, content);
+  const render = () => {
+    if (!content.isConnected) return;
+    setLastFetchedDetails(current);
+    renderDetailsWithSettings(current, settings, content);
+  };
 
   if (options.length > 1) {
     const label = document.createElement('label');
@@ -293,6 +329,7 @@ export async function renderDetails(details, tabId) {
 }
 
 function renderDetailsWithSettings(details, settings, container) {
+  clearFillFeedback();
   details = normalizeDetails(details, settings, false);
   console.log('[Extension] Rendering details:', details);
   console.log('[Extension] Rendering settings:', settings);
@@ -341,7 +378,7 @@ function renderDetailsWithSettings(details, settings, container) {
   imgWrapper.style.position = 'relative';
   imgWrapper.style.maxWidth = '100px';
 
-  imgWrapper.appendChild(img);
+  imgWrapper.append(fieldLabel('Cover', true), img);
 
   if (details.imgScore && typeof details.imgScore === 'number') {
     const label = document.createElement('span');
@@ -374,11 +411,7 @@ function renderDetailsWithSettings(details, settings, container) {
     const titleDiv = document.createElement('div');
     titleDiv.className = 'row';
 
-    const titleLabel = document.createElement('span');
-    titleLabel.className = 'label';
-    titleLabel.textContent = 'Title:';
-
-    titleDiv.appendChild(document.createTextNode(' '));
+    titleDiv.appendChild(fieldLabel('Title', true));
     createSpan(titleDiv, details.Title, "value title");
 
     textWrapper.appendChild(titleDiv);
@@ -388,11 +421,7 @@ function renderDetailsWithSettings(details, settings, container) {
     const descDiv = document.createElement('div');
     descDiv.className = 'row';
 
-    const descLabel = document.createElement('span');
-    descLabel.className = 'label';
-    descLabel.textContent = 'Description:';
-
-    descDiv.appendChild(document.createTextNode(' '));
+    descDiv.appendChild(fieldLabel('Description', true));
     createSpan(descDiv, details.Description, "value description");
 
     textWrapper.appendChild(descDiv);
@@ -455,9 +484,17 @@ export function showStatus(message, options = {}) {
   const statusEl = statusBox();
   const detailsEl = detailsBox();
   if (!statusEl || !detailsEl) return;
+  const { preserveDetails = false } = options;
+  if (!preserveDetails) clearFillFeedback();
   statusEl.style.display = 'block';
   statusEl.innerHTML = message;
-  detailsEl.style.display = 'none';
+  if (!preserveDetails) {
+    statusEl.style.marginBottom = '';
+    detailsEl.style.display = 'none';
+  } else {
+    statusEl.style.marginBottom = '12px';
+    detailsEl.style.display = 'block';
+  }
 }
 
 export function showDetails() {
@@ -465,7 +502,10 @@ export function showDetails() {
   const statusEl = statusBox();
   if (!detailsEl) return;
   detailsEl.style.display = 'block';
-  if (statusEl) statusEl.style.display = 'none';
+  if (statusEl) {
+    statusEl.style.display = 'none';
+    statusEl.style.marginBottom = '';
+  }
 }
 
 // DEBUG: Sidebar logger: mirrors console.* into a sidebar status area
@@ -521,6 +561,65 @@ export function addRefreshButton() {
   container.prepend(btn);
 }
 
+export function addFillHardcoverButton() {
+  const container = document.getElementById('content') || document.body;
+
+  if (document.getElementById('fill-hardcover-button')) return;
+
+  const btn = document.createElement('button');
+  btn.id = 'fill-hardcover-button';
+  btn.textContent = 'Fill Hardcover form';
+  btn.style.display = 'none';
+
+  btn.addEventListener('click', async () => {
+    if (btn.disabled || detailsBox()?.querySelector('.format-picker select:disabled')) return;
+
+    clearFillFeedback();
+    const revision = fillRevision;
+    const details = getLastFetchedDetails();
+    if (!details) {
+      showStatus("Check out details from a supported source page before filling a Hardcover form.");
+      return;
+    }
+
+    const tab = await getCurrentTab();
+    if (revision !== fillRevision || !isHardcoverEditUrl(tab?.url)) return;
+    btn.disabled = true;
+    statusBox().dataset.fillStatus = "";
+    showStatus("Filling Hardcover form...", { preserveDetails: true });
+
+    try {
+      // HTML date controls require ISO dates regardless of the sidebar display preference.
+      const settings = { ...await settingsManager.get(), dateFormat: "ymd" };
+      const result = await fillHardcoverFormInTab(tab, normalizeDetails(details, settings, false));
+      if (revision !== fillRevision) return;
+      highlightFillResults(result);
+      const message = fillSummary(result);
+      statusBox().textContent = message;
+      if (!message) showDetails();
+    } catch (err) {
+      if (revision !== fillRevision) return;
+      const message = err?.message || String(err);
+      if (message.startsWith('MISSING_PERMISSION:')) {
+        const origin = message.split('MISSING_PERMISSION:')[1];
+        showStatus(`Permissions missing for ${origin}.<br/>
+<button
+  id="permGrant"
+  data-origin="${origin}"
+  data-tab-id="${tab.id}"
+>Grant Permissions</button>`, { preserveDetails: true });
+        return;
+      }
+
+      showStatus(err.message || String(err), { preserveDetails: true });
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  container.prepend(btn);
+}
+
 async function getDetailsForTab(tab) {
   try {
     const details = await tryGetDetails(tab)
@@ -531,11 +630,13 @@ async function getDetailsForTab(tab) {
     setLastFetchedUrl(tab?.url || "");
     getCurrentTab().then((activeTab) => {
       updateRefreshButtonForUrl(activeTab?.url || "");
+      updateFillHardcoverButtonForUrl(activeTab?.url || "");
     });
   } catch (err) {
     console.error("fetch details fail", err);
-    if (typeof err === 'string' && err.startsWith('MISSING_PERMISSION:')) {
-      const origin = err.split('MISSING_PERMISSION:')[1];
+    const message = err?.message || String(err);
+    if (message.startsWith('MISSING_PERMISSION:')) {
+      const origin = message.split('MISSING_PERMISSION:')[1];
       showStatus(`Permissions missing for ${origin}.<br/>
 <button 
   id="permGrant" 
@@ -553,6 +654,13 @@ export function updateRefreshButtonForUrl(url) {
   const btn = document.getElementById('refresh-button');
   const statusEl = statusBox();
   if (!btn) return;
+
+  if (isHardcoverEditUrl(url)) {
+    btn.style.display = 'none';
+    btn.disabled = true;
+    btn.classList.remove('refresh-enabled', 'refresh-disabled', 'refresh-unsupported');
+    return;
+  }
 
   const allowed = isAllowedUrl(url);
   const norm = normalizeUrl(url);
@@ -582,6 +690,31 @@ export function updateRefreshButtonForUrl(url) {
   if (statusEl && allowed) statusEl.style.display = 'none';
 }
 
+export function updateFillHardcoverButtonForUrl(url) {
+  clearFillFeedback();
+  const btn = document.getElementById('fill-hardcover-button');
+  const statusEl = statusBox();
+  if (!btn) return;
+
+  const target = getHardcoverEditTarget(url);
+  if (!target) {
+    btn.style.display = 'none';
+    btn.disabled = true;
+    return;
+  }
+
+  const details = getLastFetchedDetails();
+  btn.style.display = details ? 'flex' : 'none';
+  btn.disabled = !details;
+  btn.classList.remove('fill-enabled', 'fill-disabled');
+  btn.classList.add(details ? 'fill-enabled' : 'fill-disabled');
+  btn.textContent = details
+    ? `Fill Hardcover ${target} form`
+    : `Check out details, then fill Hardcover ${target} form`;
+
+  if (statusEl && details) statusEl.style.display = 'none';
+}
+
 export function checkActiveTabAndUpdateButton() {
   getCurrentTab().then((tab) => {
     updateRefreshButtonForUrl(tab?.url || "");
@@ -601,6 +734,11 @@ document.addEventListener("click", function(event) {
     chrome.permissions.request({ origins: [origin] }, (granted) => {
       if (!granted) {
         showStatus("Permissions denied. Cannot proceed.");
+        return;
+      }
+
+      if (origin === 'https://hardcover.app/*') {
+        showDetails();
         return;
       }
 

@@ -1,5 +1,31 @@
+import { isHardcoverEditUrl } from "../shared/hardcover.js";
 import { getExtractor } from "../extractors/index.js";
 import { showStatus } from "./ui.js";
+
+function getOriginPattern(url) {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.protocol}//${parsed.host}/*`;
+  } catch {
+    return null;
+  }
+}
+
+async function hasHostPermissionForUrl(url) {
+  const origin = getOriginPattern(url);
+  if (!origin) return false;
+
+  return new Promise((resolve) => {
+    chrome.permissions.contains({ origins: [origin] }, (hasPermission) => {
+      resolve(Boolean(hasPermission));
+    });
+  });
+}
+
+function isMissingHostPermissionError(error) {
+  const message = error?.message ?? error?.toString?.() ?? "";
+  return /missing host permission/i.test(message);
+}
 
 function buildIssueUrl(tabUrl) {
   const domain = new URL(tabUrl).hostname.replace(/^www\./, '');
@@ -91,23 +117,26 @@ export async function tryGetDetails(tab, retries = 8, delay = 300) {
             const errorMessage = error.message ?? error.toString();
 
             console.error("error injecting script", error);
-            if (errorMessage.includes("Missing host permission")) {
+            if (isMissingHostPermissionError(error)) {
               console.log("Missing permission error detected. Checking permissions...");
               hasInjected = false;
 
               try {
-                const hasPerms = await new Promise(r => chrome.permissions.contains({ origins: [tab.url] }, r));
+                const hasPerms = await hasHostPermissionForUrl(tab.url);
                 console.log(`Permissions for ${tab.url}: ${hasPerms}`);
 
                 if (!hasPerms) {
                   // Create a button for obtaining permission, the code has to run in ui, will restart the call afterwards
-                  const url = new URL(tab.url);
-                  const origin = `${url.protocol}//${url.host}/*`;
+                  const origin = getOriginPattern(tab.url);
+                  if (!origin) {
+                    showStatus("Cannot access this page.");
+                    return;
+                  }
                   showStatus(`Permissions lost after reload.<br/>
 <button 
   id="permGrant" 
-  data-origin=${origin}
-  data-tab-id=${tab.id}
+  data-origin="${origin}"
+  data-tab-id="${tab.id}"
 >Grant Permissions</button>`);
 
                   return;
@@ -162,6 +191,43 @@ Please <a href="${issueUrl}" target="_blank" rel="noopener noreferrer">report</a
     }
     attempt(retries);
   });
+}
+
+export async function fillHardcoverFormInTab(tab, details) {
+  if (!tab?.id) throw new Error("No active tab found.");
+  const ready = await waitForTabToComplete(tab.id);
+  if (ready.url !== tab.url || !isHardcoverEditUrl(ready.url)) {
+    throw new Error("The Hardcover page changed. Please try again.");
+  }
+
+  // An open tab may still have an older content script. Load the current
+  // form filler in the extension's isolated world on each explicit fill.
+  const target = { tabId: tab.id };
+  try {
+    await chrome.scripting.executeScript({ target, files: ["hardcoverFill.js"] });
+  } catch (error) {
+    if (isMissingHostPermissionError(error) && !await hasHostPermissionForUrl(tab.url)) {
+      throw new Error("MISSING_PERMISSION:" + getOriginPattern(tab.url));
+    }
+    throw error;
+  }
+
+  const [response] = await chrome.scripting.executeScript({
+    target,
+    func: async (url, data) => {
+      if (location.href !== url) return { error: "The Hardcover page changed. Please try again." };
+      try {
+        return { report: await globalThis.marianFillHardcover(data) };
+      } catch (error) {
+        return { error: error.message || String(error) };
+      }
+    },
+    args: [tab.url, details]
+  });
+  if (!response?.result?.report) {
+    throw new Error(response?.result?.error || "Failed to fill Hardcover form.");
+  }
+  return response.result.report;
 }
 
 /**
