@@ -1,8 +1,45 @@
 import { isAllowedUrl } from "./extractors";
+import { getInstallSource } from "./shared/installSource.js";
 import { getCurrentTab } from "./popup/utils";
 import { runtime, StorageBackedSet } from "./shared/utils"
 
 const activeSidebarWindows = new StorageBackedSet("active_sidebar_windows");
+
+// Draw the marker in the transparent top-right corner, clear of Marian's face.
+async function localIcon(path) {
+  const response = await fetch(runtime.getURL(path));
+  const bitmap = await createImageBitmap(await response.blob());
+  const ctx = new OffscreenCanvas(128, 128).getContext("2d");
+  ctx.drawImage(bitmap, 0, 0, 128, 128);
+  bitmap.close();
+  ctx.beginPath();
+  ctx.arc(106, 22, 17, 0, Math.PI * 2);
+  ctx.fillStyle = "#8955ef";
+  ctx.fill();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = "#fff";
+  ctx.stroke();
+  return { imageData: ctx.getImageData(0, 0, 128, 128) };
+}
+
+async function toolbarIcons() {
+  const enabled = "icons/icon.png";
+  const disabled = "icons/icon-disabled.png";
+  if (await getInstallSource() === "Local") {
+    const { default_title } = chrome.runtime.getManifest().action;
+    chrome.action.setTitle({ title: `${default_title} · Local development build` });
+    try {
+      const icons = { enabled: await localIcon(enabled), disabled: await localIcon(disabled) };
+      await chrome.action.setIcon(icons.enabled);
+      return icons;
+    } catch (error) {
+      console.warn("Could not draw local toolbar icons", error);
+    }
+  }
+  return { enabled: { path: enabled }, disabled: { path: disabled } };
+}
+
+const iconsReady = toolbarIcons();
 
 chrome.runtime.onInstalled.addListener(async () => {
   await activeSidebarWindows.clear();
@@ -15,13 +52,10 @@ chrome.runtime.onStartup.addListener(async () => {
   await activeSidebarWindows.clear();
 });
 
-function updateIcon(tabId, isAllowed) {
-  chrome.action.setIcon({
-    tabId,
-    path: isAllowed
-      ? { 128: "icons/icon.png" }
-      : { 128: "icons/icon-disabled.png" }
-  });
+async function updateIcon(tabId, isAllowed) {
+  const icons = await iconsReady;
+  const icon = isAllowed ? icons.enabled : icons.disabled;
+  chrome.action.setIcon({ tabId, ...icon });
 }
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {

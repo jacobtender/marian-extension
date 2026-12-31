@@ -1,3 +1,4 @@
+import { getInstallSource } from "../shared/installSource.js";
 import { tryGetDetails } from "./messaging.js";
 import { buildBugReportUrl } from "./bugReport.js";
 import { isAllowedUrl, normalizeUrl } from "../extractors";
@@ -503,8 +504,16 @@ document.addEventListener("click", function(event) {
 });
 
 // Footer
-// set version number
-document.querySelector("#version-number").textContent = "v" + chrome.runtime.getManifest().version;
+async function setupVersionChip() {
+  const chip = document.querySelector("#version-number");
+  const api = globalThis.browser ?? chrome;
+  chip.textContent = "v" + api.runtime.getManifest().version;
+
+  const source = await getInstallSource();
+  if (source) chip.append(" · " + source);
+}
+
+setupVersionChip();
 
 document.querySelector(".bug-drawer a").addEventListener("click", async (event) => {
   event.preventDefault();
@@ -518,17 +527,29 @@ document.querySelector(".bug-drawer a").addEventListener("click", async (event) 
   }
 });
 
-// deselect radio button when clicking on an activated one
-let activeFooterDisplayToggle = ""
-document.querySelectorAll("#footer input[type='radio'][name='display-toggle']").forEach((radio) => {
-  radio.addEventListener("click", (e) => {
-    // the check with the id has to be done since the click event is fired after the radio button is checked
-    if (e.target.id === activeFooterDisplayToggle) {
-      e.target.checked = false;
-      activeFooterDisplayToggle = "";
+async function setupFooterDrawers() {
+  const buttons = document.querySelectorAll(".footer-icons button[aria-controls]");
+
+  function showDrawer(activeId) {
+    for (const button of buttons) {
+      const id = button.getAttribute("aria-controls");
+      button.setAttribute("aria-expanded", String(id === activeId));
+      document.getElementById(id).inert = id !== activeId;
     }
-    else {
-      activeFooterDisplayToggle = e.target.id;
-    }
-  });
-});
+  }
+
+  const storage = (globalThis.browser ?? chrome).storage.local;
+  const { footerDrawer = "hardcover-content" } = await storage.get("footerDrawer").catch(() => ({}));
+  showDrawer(footerDrawer);
+
+  for (const button of buttons) {
+    button.addEventListener("click", () => {
+      const isOpen = button.getAttribute("aria-expanded") === "true";
+      const footerDrawer = isOpen ? null : button.getAttribute("aria-controls");
+      showDrawer(footerDrawer);
+      storage.set({ footerDrawer }).catch(error => console.warn("Could not save drawer preference", error));
+    });
+  }
+}
+
+setupFooterDrawers();

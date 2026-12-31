@@ -227,10 +227,6 @@
       border-top: 2px solid #384151;
     }
 
-    .footer-content input[type="radio"] {
-      display: none;
-    }
-
     .footer-bar-container {
       width: 100%;
     }
@@ -245,32 +241,64 @@
       font-size: 13px;
     }
 
+    #version-number {
+      padding: 4px 8px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: var(--border-radius);
+      background: rgba(255, 255, 255, 0.08);
+      color: #e2e8f0;
+      font-size: 12px;
+      line-height: 16px;
+    }
+
     .footer-bar .footer-icons {
       display: flex;
       gap: 8px;
     }
 
-    .footer-bar .footer-icons img {
-      width: 20px;
-      /* filters for the hex code #99A1AF */
-      filter: invert(67%) sepia(11%) saturate(312%) hue-rotate(180deg) brightness(92%) contrast(93%);
+    .footer-icons button,
+    .footer-icons a {
+      display: grid;
+      place-items: center;
+      margin: 0;
+      padding: 5px;
+      border: 0;
+      border-radius: var(--border-radius);
+      background: transparent;
     }
 
-    .hardcover-content,
-    .settings-content {
-      max-height: 0;
+    .footer-icons img {
+      width: 20px;
+      height: 20px;
+      object-fit: contain;
+      border-radius: 0;
+      filter: brightness(0) invert(67%);
+    }
+
+    .footer-icons button:hover,
+    .footer-icons a:hover {
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    .footer-icons button[aria-expanded="true"] {
+      background: #5053bc;
+      box-shadow: inset 0 0 0 1px #989aff;
+    }
+
+    .footer-icons button[aria-expanded="true"] img {
+      filter: brightness(0) invert(1);
+    }
+
+    .footer-content > div {
+      max-height: 500px;
       overflow: hidden;
       border-radius: var(--border-radius);
       background-color: var(--highlight-background);
       transition: max-height 0.2s ease-out;
     }
 
-    #hardcover-toggle:checked ~ .hardcover-content {
-      max-height: 500px;
-    }
-
-    #settings-toggle:checked~.settings-content {
-      max-height: 500px;
+    .footer-content > div[inert] {
+      max-height: 0;
     }
 
     #hardcover-callout {
@@ -437,8 +465,7 @@
 
   <footer id="footer">
     <div class="footer-content">
-      <input type="radio" id="hardcover-toggle" name="display-toggle" />
-      <div class="hardcover-content">
+      <div id="hardcover-content" inert>
         <div id="hardcover-callout">
           <img class="tilt" src="icons/third-party/hardcover.svg" alt="Hardcover">
           <div class="callout-text">
@@ -447,8 +474,7 @@
           </div>
         </div>
       </div>
-      <input type="radio" id="settings-toggle" name="display-toggle" />
-      <div class="settings-content">
+      <div id="settings-content" inert>
         <div id="settings" class="settings-inner">
           <!-- settings get inserted here -->
         </div>
@@ -459,17 +485,13 @@
         <span id="version-number"><!-- version number gets inserted here --></span>
 
         <div class="footer-icons">
-          <div class="hardcover-drawer" title="Show Info">
-            <label for="hardcover-toggle" class="hardcover-toggle">
-              <img src="icons/extra icons/info.svg" alt="more information icon" />
-            </label>
-          </div>
+          <button type="button" aria-controls="hardcover-content" aria-expanded="false" title="Toggle Hardcover promo">
+            <img src="icons/third-party/hardcover.svg" alt="Hardcover promo" />
+          </button>
 
-          <div class="settings-drawer" title="Show Settings">
-            <label for="settings-toggle" class="settings-toggle">
-              <img src="icons/extra icons/gear.svg" alt="settings icon" />
-            </label>
-          </div>
+          <button type="button" aria-controls="settings-content" aria-expanded="false" title="Toggle settings">
+            <img src="icons/extra icons/gear.svg" alt="Settings" />
+          </button>
 
           <div class="bug-drawer" title="Report a Bug">
             <a href="https://github.com/jacobtender/marian-extension/issues/new?template=bug_report.md" target="_blank">
