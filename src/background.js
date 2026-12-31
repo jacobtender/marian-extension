@@ -154,7 +154,7 @@ function showUnsupportedNotification(tab) {
 
 const windowReady = {};
 
-chrome.action.onClicked.addListener((tab) => {
+function openMarian(tab) {
   if (!tab?.url) return;
 
   if (!isAllowedUrl(tab.url)) {
@@ -167,7 +167,7 @@ chrome.action.onClicked.addListener((tab) => {
 
   // wait for pane before requesting a refresh
   new Promise((ready) => {
-    if (activeSidebarWindows.has(tab.windowId)) {
+    if (hasActiveSidebar(tab.windowId)) {
       // exit early if already open
       ready();
       return;
@@ -176,7 +176,31 @@ chrome.action.onClicked.addListener((tab) => {
     windowReady[tab.windowId] = ready;
   }).then(() => {
     sendWhenReady({ type: "REFRESH_SIDEBAR", url: tab.url, windowId: tab.windowId });
-  })
+  });
+}
+
+chrome.action.onClicked.addListener(openMarian);
+
+// Chromium can destroy the sidebar before its pagehide message is delivered.
+chrome.sidePanel?.onClosed?.addListener(({ windowId }) => {
+  activeSidebarWindows.delete(windowId);
+});
+
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command !== "open-marian" || !tab) return;
+  const { windowId } = tab;
+  // Awaiting a browser query here can lose the gesture required by sidePanel.open().
+  if (hasActiveSidebar(windowId)) {
+    if (chrome.sidePanel?.close) {
+      chrome.sidePanel.close({ windowId }).then(() => activeSidebarWindows.delete(windowId));
+      return;
+    }
+    if (chrome.sidebarAction?.close) {
+      chrome.sidebarAction.close();
+      return;
+    }
+  }
+  openMarian(tab);
 });
 
 // when tab URL changes in the current active tab

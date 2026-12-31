@@ -1,9 +1,10 @@
 import template from "../../.github/ISSUE_TEMPLATE/bug_report.md";
 import { getExtractor } from "../extractors";
+import { runtime } from "../shared/utils.js";
 
 async function browserDescription() {
-  if (globalThis.browser?.runtime?.getBrowserInfo) {
-    const { name, version } = await browser.runtime.getBrowserInfo();
+  if (runtime.getBrowserInfo) {
+    const { name, version } = await runtime.getBrowserInfo();
     return `${name} ${version}`;
   }
 
@@ -30,7 +31,6 @@ function supportedPage(tabUrl, hosts) {
 }
 
 export async function buildBugReportUrl(tabUrl, settings) {
-  const runtime = globalThis.browser?.runtime ?? chrome.runtime;
   const { version, host_permissions } = runtime.getManifest();
   const page = supportedPage(tabUrl, host_permissions);
   const { os } = await runtime.getPlatformInfo();

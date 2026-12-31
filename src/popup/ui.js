@@ -1,4 +1,5 @@
 import { getInstallSource } from "../shared/installSource.js";
+import { runtime } from "../shared/utils.js";
 import { tryGetDetails } from "./messaging.js";
 import { buildBugReportUrl } from "./bugReport.js";
 import { isAllowedUrl, normalizeUrl } from "../extractors";
@@ -506,8 +507,7 @@ document.addEventListener("click", function(event) {
 // Footer
 async function setupVersionChip() {
   const chip = document.querySelector("#version-number");
-  const api = globalThis.browser ?? chrome;
-  chip.textContent = "v" + api.runtime.getManifest().version;
+  chip.textContent = "v" + runtime.getManifest().version;
 
   const source = await getInstallSource();
   if (source) chip.append(" · " + source);
@@ -538,18 +538,35 @@ async function setupFooterDrawers() {
     }
   }
 
-  const storage = (globalThis.browser ?? chrome).storage.local;
+  const storage = globalThis.browser?.storage?.local ?? chrome.storage.local;
   const { footerDrawer = "hardcover-content" } = await storage.get("footerDrawer").catch(() => ({}));
   showDrawer(footerDrawer);
 
+  function selectDrawer(footerDrawer) {
+    showDrawer(footerDrawer);
+    storage.set({ footerDrawer }).catch(error => console.warn("Could not save drawer preference", error));
+  }
+
   for (const button of buttons) {
-    button.addEventListener("click", () => {
+    const panel = document.getElementById(button.getAttribute("aria-controls"));
+    button.addEventListener("click", event => {
       const isOpen = button.getAttribute("aria-expanded") === "true";
-      const footerDrawer = isOpen ? null : button.getAttribute("aria-controls");
-      showDrawer(footerDrawer);
-      storage.set({ footerDrawer }).catch(error => console.warn("Could not save drawer preference", error));
+      selectDrawer(isOpen ? null : panel.id);
+      // Panels precede their buttons in tab order. Enter the panel on keyboard activation.
+      if (!isOpen && event.detail === 0) {
+        panel.querySelector("a[href], select, input")?.focus({ preventScroll: true });
+      }
     });
   }
+
+  document.getElementById("footer").addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    const active = document.querySelector('.footer-icons button[aria-expanded="true"]');
+    if (!active) return;
+    event.preventDefault();
+    selectDrawer(null);
+    active.focus();
+  });
 }
 
 setupFooterDrawers();
