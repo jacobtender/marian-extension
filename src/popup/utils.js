@@ -216,6 +216,11 @@ export function normalizeDetails(details, settings, inplace = true) {
     throw "Not implemented";
   }
 
+  if (!settings.showGenresAndTags) {
+    delete details.Genres;
+    delete details.Tags;
+  }
+
   // filter out non hardcover
   if (settings.filterNonHardcover) {
     Object.keys(details).forEach((key) => {
@@ -231,7 +236,8 @@ export function normalizeDetails(details, settings, inplace = true) {
       // ignore non hardcover fields
       if (!hardcoverKeys.includes(key)) return;
 
-      if (details[key] == undefined) {
+      const value = details[key];
+      if (value == null || (typeof value === "string" && !value.trim())) {
         delete details[key];
       }
     });

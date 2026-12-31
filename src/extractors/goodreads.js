@@ -31,6 +31,10 @@ class goodreadsScraper extends Extractor {
       }
     }
 
+    const genres = Array.from(document.querySelectorAll('[data-testid="genresList"] a[href*="/genres/"]'),
+      link => cleanText(link.textContent)).filter(Boolean);
+    if (genres.length) bookDetails.Genres = [...new Set(genres)];
+
     const descriptionEl = document.querySelector('[data-testid="contentContainer"] .Formatted');
     bookDetails["Description"] = descriptionEl ? getFormattedText(descriptionEl) : null;
 

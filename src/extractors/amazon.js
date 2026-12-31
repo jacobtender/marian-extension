@@ -335,6 +335,9 @@ function getAudibleAsin() {
 }
 
 function getSelectedFormat() {
+  const format = document.querySelector('[id^="media_format_"].a-button-selected .swatch-title-text');
+  if (format?.textContent.trim()) return cleanText(format.textContent);
+
   const selected = document.querySelector('#tmmSwatches .swatchElement.selected .slot-title span[aria-label]');
   if (selected) {
     return cleanText(selected.getAttribute('aria-label')?.replace(' Format:', ''));

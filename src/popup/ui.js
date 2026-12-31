@@ -24,6 +24,7 @@ const settingsManager = SetupSettings(document.querySelector("#settings"), {
     }
   },
   filterNonHardcover: { type: "toggle", label: "Filter out non-Hardcover fields", default: false },
+  showGenresAndTags: { type: "toggle", label: "Show genres and tags", default: false },
   autoRelatedIds: { type: "toggle", label: "Look up ISBNs on Open Library automatically", default: true },
   keepFields: { type: "toggle", label: "Always display non-present Hardcover fields", default: false },
 });
@@ -206,7 +207,7 @@ function renderRow(container, key, value) {
       addSpan(item, 'value', copyVal);
 
       if (i !== value.length - 1) {
-        const separator = (key === 'Author' || key === 'Narrator') ? ', ' : ' ';
+        const separator = ['Author', 'Narrator', 'Genres', 'Tags', 'Categories'].includes(key) ? ', ' : ' ';
         addText(separator);
       }
     });
