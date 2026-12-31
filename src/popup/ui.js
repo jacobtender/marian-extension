@@ -219,32 +219,66 @@ function renderRow(container, key, value) {
   container.appendChild(div);
 }
 
-export async function renderDetails(details) {
+export async function renderDetails(details, tabId) {
   const settings = await settingsManager.get();
   const container = detailsBox();
   if (!container) return;
 
-  const { formatOptions = [], ...shared } = details;
+  const { amazonOptions, formatOptions = [], ...shared } = details;
+  const options = amazonOptions || formatOptions;
   const content = document.createElement('div');
   container.replaceChildren(content);
-  let selected = 0;
-  const render = () => renderDetailsWithSettings({ ...shared, ...formatOptions[selected] }, settings, content);
+  let current = amazonOptions ? shared : { ...shared, ...options[0] };
+  const render = () => renderDetailsWithSettings(current, settings, content);
 
-  if (formatOptions.length > 1) {
+  if (options.length > 1) {
     const label = document.createElement('label');
     label.className = 'format-picker';
     const select = document.createElement('select');
-    formatOptions.forEach((format, index) => {
+    options.forEach((format, index) => {
       const name = format['Edition Format'] || shared['Edition Format'] || 'Format';
       const id = format['ISBN-13'] || format['ISBN-10'] || format.ASIN;
       select.add(new Option(`${index + 1}. ${name}${id ? ' · ' + id : ''}`));
     });
-    select.addEventListener('change', () => {
-      selected = select.selectedIndex;
+    const status = document.createElement('div');
+    status.className = 'format-status';
+    status.setAttribute('role', 'status');
+    const cache = new Map([[0, shared]]);
+    let selected = 0;
+    select.addEventListener('change', async () => {
+      const index = select.selectedIndex;
+      const format = options[index];
+      status.textContent = '';
+      if (!amazonOptions) {
+        current = { ...shared, ...format };
+      } else {
+        if (!cache.has(index)) {
+          status.textContent = 'Loading edition…';
+          status.classList.add('loading');
+          content.hidden = true;
+          select.disabled = true;
+          try {
+            const edition = await chrome.tabs.sendMessage(tabId, { type: 'getAmazonEdition', asin: format.ASIN });
+            if (edition?.ASIN !== format.ASIN) throw new Error('Edition unavailable');
+            cache.set(index, edition);
+            status.textContent = '';
+          } catch {
+            select.selectedIndex = selected;
+            status.textContent = 'Could not load that Amazon edition. Showing the previous format.';
+            return;
+          } finally {
+            status.classList.remove('loading');
+            content.hidden = false;
+            select.disabled = false;
+          }
+        }
+        current = cache.get(index);
+      }
+      selected = index;
       render();
     });
     label.append('Format', select);
-    container.prepend(label);
+    container.prepend(label, status);
   }
 
   render();
@@ -491,7 +525,7 @@ async function getDetailsForTab(tab) {
   try {
     const details = await tryGetDetails(tab)
     showDetails();
-    await renderDetails(details);
+    await renderDetails(details, tab.id);
 
     // 👇 After refreshing, set last fetched & disable if same tab
     setLastFetchedUrl(tab?.url || "");
