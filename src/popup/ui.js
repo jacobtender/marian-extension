@@ -220,44 +220,50 @@ function renderRow(container, key, value) {
 }
 
 export async function renderDetails(details) {
-  // get settings
   const settings = await settingsManager.get();
-
-  renderDetailsWithSettings(details, settings);
-
   const container = detailsBox();
   if (!container) return;
 
-  // Create a unique marker element to track if this render is still active
-  const markerId = `details-marker-${Date.now()}-${Math.random()}`;
-  const marker = document.createElement('span');
-  marker.id = markerId;
-  marker.style.display = 'none';
-  container.appendChild(marker);
+  const { formatOptions = [], ...shared } = details;
+  const content = document.createElement('div');
+  container.replaceChildren(content);
+  let selected = 0;
+  const render = () => renderDetailsWithSettings({ ...shared, ...formatOptions[selected] }, settings, content);
 
+  if (formatOptions.length > 1) {
+    const label = document.createElement('label');
+    label.className = 'format-picker';
+    const select = document.createElement('select');
+    formatOptions.forEach((format, index) => {
+      const name = format['Edition Format'] || shared['Edition Format'] || 'Format';
+      const id = format['ISBN-13'] || format['ISBN-10'] || format.ASIN;
+      select.add(new Option(`${index + 1}. ${name}${id ? ' · ' + id : ''}`));
+    });
+    select.addEventListener('change', () => {
+      selected = select.selectedIndex;
+      render();
+    });
+    label.append('Format', select);
+    container.prepend(label);
+  }
+
+  render();
   const unsub = settingsManager.subscribe((changes) => {
-    // Check if marker still exists (component still mounted)
-    if (!document.getElementById(markerId)) {
+    if (!content.isConnected) {
       unsub();
       return;
     }
-
-    // update settings
     Object.entries(changes).forEach(([setting, { newValue }]) => settings[setting] = newValue);
-
-    renderDetailsWithSettings(details, settings);
-    container.appendChild(marker);
+    render();
   });
 }
 
-function renderDetailsWithSettings(details, settings = {}) {
+function renderDetailsWithSettings(details, settings, container) {
   details = normalizeDetails(details, settings, false);
   console.log('[Extension] Rendering details:', details);
   console.log('[Extension] Rendering settings:', settings);
 
-  const container = detailsBox();
-  if (!container) return;
-  container.innerHTML = ""; // safety clear 
+  container.replaceChildren();
 
   const isEmpty = Object.keys(details).length === 0;
   if (isEmpty) return;
