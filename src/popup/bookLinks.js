@@ -5,6 +5,7 @@ const audibleDomains = new Map(Object.entries({
 }));
 
 const destinations = new Map([
+  ['Internet Archive', ['https://archive.org/details/', /^[\w-][\w.-]*$/]],
   ['Goodreads', ['https://www.goodreads.com/book/show/', /^\d+$/]],
   ['Google Books', ['https://books.google.com/books?id=', /^[\w-]+$/]],
   ['OCLC/WorldCat', ['https://search.worldcat.org/title/', /^\d+$/]],
@@ -20,7 +21,10 @@ export function faviconUrl(url) {
   const { hostname } = new URL(url);
   if (hostname === 'hardcover.app') return 'icons/third-party/hardcover.svg';
   const host = hostname.startsWith('www.audible.') ? 'www.audible.com' : hostname;
-  const ext = ['www.goodreads.com', 'www.mangaupdates.com', 'books.apple.com'].includes(host) ? 'png' : 'ico';
+  const ext = [
+    'www.goodreads.com', 'www.mangaupdates.com', 'books.apple.com', 'www.penguin.co.uk',
+    'www.storytel.com', 'www.indigo.ca', 'www.viz.com', 'www.simonandschuster.com'
+  ].includes(host) ? 'png' : 'ico';
   return `icons/third-party/favicons/${host}.${ext}`;
 }
 

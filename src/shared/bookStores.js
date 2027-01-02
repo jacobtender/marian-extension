@@ -19,6 +19,25 @@ export function googlePlayListing(href) {
   }
 }
 
+// The popup uses the same page patterns as the extractors to validate external links.
+export const penguinUK = /^https:\/\/www\.penguin\.co\.uk\/books\/\d+\/[^/?#]+\/(97[89]\d{10})\/?(?:[?#]|$)/;
+export const storytel = /^https:\/\/www\.storytel\.com\/[a-z]{2}(?:-[a-z]{2})?\/books\/(?:[^/?#]+-)?(\d+)\/?(?:[?#]|$)/i;
+export const booktopia = /^https:\/\/www\.booktopia\.com\.au\/(?:[^/?#]+\/)?(book|ebook|audiobook)\/(\d{13})\.html(?:[?#]|$)/;
+export const indigo = /^https:\/\/www\.indigo\.ca\/(?:fr\/)?products\/[\w%-]+\/?(?:[?#]|$)/;
+export const viz = /^https:\/\/www\.viz\.com\/manga-books\/[^/?#]+\/[^/?#]+\/product\/(\d+)(\/digital)?\/?(?:[?#]|$)/;
+export const simonSchuster = /^https:\/\/www\.simonandschuster\.com\/books\/(?:[^/?#]+\/)+(97[89]\d{10})\/?(?:[?#]|$)/;
+
+const stores = [
+  [penguinUK, 'Penguin UK'], [storytel, 'Storytel'], [booktopia, 'Booktopia'],
+  [indigo, 'Indigo'], [viz, 'VIZ Media'], [simonSchuster, 'Simon & Schuster']
+];
+
 export function storeListing(href) {
-  return appleBooksListing(href) ?? googlePlayListing(href);
+  const match = stores.find(([pattern]) => pattern.test(href));
+  if (!match) return appleBooksListing(href) ?? googlePlayListing(href);
+  const url = new URL(href);
+  const variant = match[0] === indigo && url.searchParams.get('variant');
+  url.search = variant && /^\d+$/.test(variant) ? '?variant=' + variant : '';
+  url.hash = '';
+  return { store: match[1], url: url.href };
 }

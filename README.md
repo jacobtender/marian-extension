@@ -38,11 +38,14 @@ Book pages on these sites are currently supported by Marian. To request support 
 - Blackstone Library
 - Books-A-Million
 - Bookshop.org
+- Booktopia
 - Google Play Books (ebooks and audiobooks)
 - IndieBookstores.ca
+- Indigo
 - Libro.fm
 - Rakuten Kobo
 - Smashwords
+- Storytel
 
 #### Online Trackers & Social
 
@@ -77,14 +80,18 @@ Book pages on these sites are currently supported by Marian. To request support 
 
 #### Publishers
 
-- Penguin Random House
-- Tor Publishing Group
 - Kakao Books
+- Penguin Random House
+- Penguin UK
+- Simon & Schuster
+- Tor Publishing Group
+- VIZ Media
 
 #### Digital Archives & Search Engines
 
 - Classic Google Books
 - Google Books
+- Internet Archive (book details and reader pages)
 - Open Library
 
 #### Self Publishing
