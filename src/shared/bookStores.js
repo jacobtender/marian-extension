@@ -27,7 +27,12 @@ export const indigo = /^https:\/\/www\.indigo\.ca\/(?:fr\/)?products\/[\w%-]+\/?
 export const viz = /^https:\/\/www\.viz\.com\/manga-books\/[^/?#]+\/[^/?#]+\/product\/(\d+)(\/digital)?\/?(?:[?#]|$)/;
 export const simonSchuster = /^https:\/\/www\.simonandschuster\.com\/books\/(?:[^/?#]+\/)+(97[89]\d{10})\/?(?:[?#]|$)/;
 
+export const hachette = /^https:\/\/www\.hachettebookgroup\.com\/titles\/(?:[^/?#]+\/){1,2}(97[89]\d{10})\/?(?:[?#]|$)/;
+export const macmillan = /^https:\/\/us\.macmillan\.com\/books\/(97[89]\d{10})(?:\/[^/?#]+)?\/?(?:[?#]|$)/;
+export const harperCollins = /^https:\/\/www\.harpercollins\.com\/products\/[\w%-]+\/?(?:[?#]|$)/;
+
 const stores = [
+  [hachette, 'Hachette Book Group'], [macmillan, 'Macmillan US'], [harperCollins, 'HarperCollins'],
   [penguinUK, 'Penguin UK'], [storytel, 'Storytel'], [booktopia, 'Booktopia'],
   [indigo, 'Indigo'], [viz, 'VIZ Media'], [simonSchuster, 'Simon & Schuster']
 ];
@@ -36,7 +41,7 @@ export function storeListing(href) {
   const match = stores.find(([pattern]) => pattern.test(href));
   if (!match) return appleBooksListing(href) ?? googlePlayListing(href);
   const url = new URL(href);
-  const variant = match[0] === indigo && url.searchParams.get('variant');
+  const variant = [indigo, harperCollins].includes(match[0]) && url.searchParams.get('variant');
   url.search = variant && /^\d+$/.test(variant) ? '?variant=' + variant : '';
   url.hash = '';
   return { store: match[1], url: url.href };

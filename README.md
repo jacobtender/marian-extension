@@ -80,7 +80,10 @@ Book pages on these sites are currently supported by Marian. To request support 
 
 #### Publishers
 
+- Hachette Book Group
+- HarperCollins
 - Kakao Books
+- Macmillan US
 - Penguin Random House
 - Penguin UK
 - Simon & Schuster

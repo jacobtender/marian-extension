@@ -33,6 +33,8 @@
     "imprints": [
       "HarperCollins Publishers",
       "HarperAudio",
+      "HarperOne",
+      "Harper",
       "Harper Perennial",
       "Harper Voyager",
       "William Morrow",
@@ -40,5 +42,42 @@
     ],
     "searchUrl": "https://www.harpercollins.com/search?q={title}",
     "favicon": "www.harpercollins.com.png"
+  },
+  {
+    "name": "Hachette Book Group",
+    "imprints": [
+      "Hachette Audio",
+      "Grand Central Publishing",
+      "Little, Brown and Company",
+      "Little, Brown Books for Young Readers",
+      "Orbit",
+      "Orbit Books",
+      "Basic Books",
+      "Forever",
+      "PublicAffairs",
+      "Workman Publishing"
+    ],
+    "searchUrl": "https://www.hachettebookgroup.com/?s={title}",
+    "favicon": "www.hachettebookgroup.com.png"
+  },
+  {
+    "name": "Macmillan",
+    "imprints": [
+      "Macmillan Publishers",
+      "Macmillan Audio",
+      "Farrar, Straus and Giroux",
+      "Henry Holt and Company",
+      "St. Martin's Press",
+      "St. Martin's Griffin",
+      "Minotaur Books",
+      "Flatiron Books",
+      "Tor Books",
+      "Tor Publishing Group",
+      "Tor Nightfire",
+      "Tordotcom",
+      "Wednesday Books"
+    ],
+    "searchUrl": "https://us.macmillan.com/search?searchType=products&q={title}",
+    "favicon": "us.macmillan.com.png"
   }
 ]

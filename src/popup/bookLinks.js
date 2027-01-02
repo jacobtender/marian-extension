@@ -22,6 +22,7 @@ export function faviconUrl(url) {
   if (hostname === 'hardcover.app') return 'icons/third-party/hardcover.svg';
   const host = hostname.startsWith('www.audible.') ? 'www.audible.com' : hostname;
   const ext = [
+    'www.hachettebookgroup.com', 'www.harpercollins.com', 'us.macmillan.com',
     'www.goodreads.com', 'www.mangaupdates.com', 'books.apple.com', 'www.penguin.co.uk',
     'www.storytel.com', 'www.indigo.ca', 'www.viz.com', 'www.simonandschuster.com'
   ].includes(host) ? 'png' : 'ico';

@@ -18,6 +18,8 @@ import { fanFictionNetScraper } from "./fanfictionnet";
 import { goodreadsScraper } from "./goodreads";
 import { googleBooksScraper } from "./googlebooks";
 import { googlePlayScraper } from "./googlePlay";
+import { hachetteScraper } from "./hachette";
+import { harperCollinsScraper } from "./harperCollins";
 import { indieBookstoreScraper } from "./indiebookstore";
 import { indigoScraper } from "./indigo";
 import { internetArchiveScraper } from "./internetArchive";
@@ -32,6 +34,7 @@ import { koboScraper } from "./kobo";
 import { libbyScraper, listeningBooksScraper, overdriveScraper, teachingbooksScraper } from "./overdrive";
 import { libraryThingScraper } from "./librarything";
 import { librofmScraper } from "./librofm";
+import { macmillanScraper } from "./macmillan";
 import { mangaDexScraper } from "./mangadex";
 import { mangaUpdatesScraper } from "./mangaupdates";
 import { myAnimeListScraper } from "./myanimelist";
@@ -71,6 +74,8 @@ const extractors = [
   new goodreadsScraper(),
   new googleBooksScraper(),
   new googlePlayScraper(),
+  new hachetteScraper(),
+  new harperCollinsScraper(),
   new indieBookstoreScraper(),
   new indigoScraper(),
   new internetArchiveScraper(),
@@ -86,6 +91,7 @@ const extractors = [
   new libraryThingScraper(),
   new librofmScraper(),
   new listeningBooksScraper(),
+  new macmillanScraper(),
   new mangaDexScraper(),
   new mangaUpdatesScraper(),
   new myAnimeListScraper(),
