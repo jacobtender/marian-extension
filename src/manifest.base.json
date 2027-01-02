@@ -102,6 +102,7 @@
 		"https://www.googleapis.com/books/*",
 
 		"https://www.goodreads.com/*",
+		"https://hardcover.app/*",
 		"https://app.thestorygraph.com/*",
 		"https://beta.thestorygraph.com/*",
 		"https://isbnsearch.org/*",
