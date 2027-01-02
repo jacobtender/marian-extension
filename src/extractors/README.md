@@ -1,12 +1,8 @@
 # Creating an extractor
 
-A basic extractor consists of a class that extends the `Extractor` class and implements
-the `_name` and `getDetails` functions as well as filling in a list of supported URLs,
-as regexes, in the `_sitePatterns` list.
+Give each new site its own file in `src/extractors/`. Export a uniquely named class that extends `Extractor`, provides a stable `_name` getter and implements `async getDetails()`. Match supported pages with `_sitePatterns` or a custom `isSupported(url)`.
 
-You can define more than one extractor in a file, the extractors have to be exported,
-they will then be picked up by the build system when you run `npm run build` and
-the [index.js](./index.js) will be updated with all the extractors.
+Keep site-specific parsing in that file and share reusable helpers through `src/shared/`. See the [contribution checklist](../../AGENTS.md) for permissions, metadata and testing. Running `npm run build` discovers exported extractor classes and regenerates [index.js](./index.js).
 
 ## Example
 
@@ -22,7 +18,7 @@ class extractorNameScraper extends Extractor {
 
   // List of regexes for supported pages
   _sitePatterns = [
-    /https?:\/\/(?:www\.)?example\.com\/book\/(.+)/
+    /^https:\/\/(?:www\.)?example\.com\/book\/(.+)/
   ];
 
   async getDetails() {

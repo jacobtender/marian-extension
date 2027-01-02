@@ -32,18 +32,24 @@ Book pages on these sites are currently supported by Marian. To request support 
 
 - AbeBooks (ZVAB, IberLibro)
 - Amazon
+- Apple Books (ebooks and audiobooks)
 - Audible
 - Barnes & Noble
+- Blackstone Library
 - Books-A-Million
 - Bookshop.org
+- Booktopia
+- Google Play Books (ebooks and audiobooks)
 - IndieBookstores.ca
+- Indigo
 - Libro.fm
 - Rakuten Kobo
 - Smashwords
+- Storytel
 
 #### Online Trackers & Social
 
-- Anilist
+- AniList
 - Anime-Planet
 - Goodreads
 - Kitsu
@@ -74,14 +80,21 @@ Book pages on these sites are currently supported by Marian. To request support 
 
 #### Publishers
 
-- Penguin Random House
-- Tor Publishing Group
+- Hachette Book Group
+- HarperCollins
 - Kakao Books
+- Macmillan US
+- Penguin Random House
+- Penguin UK
+- Simon & Schuster
+- Tor Publishing Group
+- VIZ Media
 
 #### Digital Archives & Search Engines
 
 - Classic Google Books
 - Google Books
+- Internet Archive (book details and reader pages)
 - Open Library
 
 #### Self Publishing
@@ -90,18 +103,16 @@ Book pages on these sites are currently supported by Marian. To request support 
 - FanFiction.net
 - Royal Road
 - Scribble Hub
-- Spacebattles
+- SpaceBattles
 - Wattpad
 
 </details>
 
 ## Creating an extractor
 
-Creating an extractor requires adding any URL's the extractor has to support to the 
-[manifest.base.json](./src/manifest.base.json) file, and then create an extractor that goes into the [extractors](./src/extractors/) folder.
+Give each new site its own extractor file in [src/extractors](./src/extractors/) and add the required URL patterns to [manifest.base.json](./src/manifest.base.json). List the site under [Supported Sites](#supported-sites).
 
-Refer to the [extractors README](./src/extractors/README.md) 
-for more info on what a extractor consists of and requires
+See the [extractor guide](./src/extractors/README.md) for the class template and metadata fields, and [AGENTS.md](./AGENTS.md) for the contribution checklist.
 
 ## Building from Source
 
@@ -150,7 +161,8 @@ npm run build
 
 This script:
 
-* Copies all files from `app/` into the `distro/` directory
+* Regenerates `src/extractors/index.js` from the exported extractor classes
+* Builds the extension from `src/` into `distro/`
 * Applies the correct manifest version for each browser:
 
   * Chrome → `distro/chrome/manifest.json` (uses `manifest.base.json` and `manifest.chrome.json`)

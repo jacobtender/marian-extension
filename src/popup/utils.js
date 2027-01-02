@@ -270,6 +270,7 @@ export function normalizeDetails(details, settings, inplace = true) {
  * @returns {string}
  */
 export function formatDate(dateStr, format = "local") {
+  if (/^\d{4}$/.test(dateStr)) return String(dateStr);
   const date = new Date(dateStr);
 
   if (Number.isNaN(date.getTime())) {
