@@ -18,6 +18,7 @@
 		"default_panel": "popup.html"
 	},
 	"permissions": [
+		"identity",
 		"downloads",
 		"storage",
 		"scripting",
