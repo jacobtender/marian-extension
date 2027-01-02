@@ -7,6 +7,7 @@
 		"default_path": "popup.html"
 	},
 	"permissions": [
+		"identity",
 		"downloads",
 		"tabs",
 		"sidePanel",

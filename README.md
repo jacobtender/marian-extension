@@ -10,6 +10,12 @@ Marian the Librarian helps [Hardcover.app](https://hardcover.app/join?referrer_i
 
 On a supported book page, press **Control+Shift+M** on macOS or **Alt+Shift+M** on Windows and Linux to open the sidebar. Press it again to close Marian. To change the shortcut, find **Toggle the Marian sidebar** in your browser’s extension shortcuts settings (`brave://extensions/shortcuts` in Brave).
 
+### Check an edition on Hardcover
+
+When you check out a book, Marian checks its ISBN on Hardcover. Matches appear as **View edition on Hardcover** under **External links**. For ASIN lookups and imports, open **Settings → Sign in with Hardcover**. Marian requests catalog read and append access. OAuth credentials stay in this browser’s extension storage and refresh automatically. Choose **Disconnect** to clear them and revoke the connection.
+
+After a confirmed miss, choose **Add to Hardcover** to import the selected edition. If prompted to sign in, Marian checks the edition again after authorization. Click **Add to Hardcover** again to submit. Marian prefers an ISBN when available and also supports Amazon ASINs, regional Audible ASINs, Goodreads IDs, Open Library edition IDs, and Google Books IDs. Marian checks queued imports automatically. Newly created editions open in a new tab and remain available under **External links**.
+
 ### Compare Goodreads editions
 
 Open Marian on a Goodreads work’s [editions page](https://www.goodreads.com/work/editions/3060926-pride-and-prejudice). Marian sets `per_page=100&expanded=true` and lists each book ID with its format, language, and rating count, highest first. A dash means the count was unavailable. Click any ID to copy it.
@@ -126,6 +132,12 @@ npm install
 *Note: If there are no dependencies listed in `package.json`, this step is optional.*
 
 ---
+
+### Hardcover OAuth for development
+
+Marian uses a public SPA client with authorization code and PKCE. The client ID is in `src/popup/hardcoverAuth.js`. For a separate development app, register it under [Hardcover Developer Apps](https://hardcover.app/account/developer-apps) with `read:catalog` and `write:catalog:append`, and replace the public client ID before building. Never bundle a client secret.
+
+After loading the extension, run `chrome.identity.getRedirectURL()` in the extension sidebar’s developer console and register the returned URL in the developer app. Keep the trailing slash. Each browser generates its own callback, and an unpacked Chrome installation can have a different ID from the store version.
 
 ### Build the Extension
 

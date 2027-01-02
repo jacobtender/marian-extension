@@ -6,7 +6,9 @@ import { runtime } from "../shared/utils.js";
 import { tryGetDetails } from "./messaging.js";
 import { buildBugReportUrl } from "./bugReport.js";
 import { isAllowedUrl, normalizeUrl } from "../extractors";
-import { getISBN13CheckDigit, setLastFetchedUrl, getLastFetchedUrl, getCurrentTab, SetupSettings, getLocalDateFormat, orderedKeys, normalizeDetails, notifyBackground } from "./utils.js";
+import { getISBN13CheckDigit } from "../shared/isbn.js";
+import { renderHardcover, setupHardcoverAccount } from "./hardcoverAction.js";
+import { setLastFetchedUrl, getLastFetchedUrl, getCurrentTab, SetupSettings, getLocalDateFormat, orderedKeys, normalizeDetails, notifyBackground } from "./utils.js";
 
 const settingsManager = SetupSettings(document.querySelector("#settings"), {
   hyphenateIsbn: {
@@ -79,7 +81,7 @@ function createSpan(parent, text, className, copyValue) {
   return span;
 }
 
-async function renderExternalLinks(container, details, autoRelatedIds) {
+async function renderExternalLinks(container, details, autoRelatedIds, hardcoverAction) {
   const section = document.createElement('section');
   section.className = 'external-links';
   const heading = document.createElement('h2');
@@ -101,13 +103,17 @@ async function renderExternalLinks(container, details, autoRelatedIds) {
     link.append(icon, label);
     link.title = title;
     links.appendChild(link);
+    return link;
   }
 
   const isbn = details['ISBN-13']?.replaceAll('-', '');
   const validIsbn = /^97[89]\d{10}$/.test(isbn) && getISBN13CheckDigit(isbn) === isbn.at(-1);
-  if (validIsbn) {
-    addLink('https://hardcover.app/search?q=' + isbn, 'Hardcover', 'Search Hardcover by ISBN');
-  }
+  const search = validIsbn && addLink('https://hardcover.app/search?q=' + isbn, 'Hardcover', 'Search Hardcover by ISBN');
+  renderHardcover(hardcoverAction, details, url => {
+    if (search) search.remove();
+    addLink(url, 'View edition on Hardcover', 'View edition on Hardcover');
+    section.hidden = false;
+  });
   addLink(bookUrl('ASIN', details.ASIN), 'Amazon', 'Open on Amazon');
   function addMappings(mappings, related = false) {
     for (const [source, values] of Object.entries(mappings ?? {})) {
@@ -121,7 +127,7 @@ async function renderExternalLinks(container, details, autoRelatedIds) {
   addMappings(details.Mappings);
   const publisher = publisherLink(details, validIsbn && !details['ISBN-mismatch'] ? isbn : undefined);
   if (publisher) addLink(publisher.url, 'Publisher', `Search ${details.Publisher}`, publisher.icon);
-  if (!links.childElementCount) return;
+  section.hidden = !links.childElementCount;
   section.append(heading, links);
   container.appendChild(section);
 
@@ -408,6 +414,8 @@ function renderDetailsWithSettings(details, settings, container) {
 
   sideBySideWrapper.appendChild(textWrapper);
   container.appendChild(sideBySideWrapper);
+  const hardcoverAction = document.createElement('section');
+  container.append(hardcoverAction);
 
   if (details.Series || details['Series Place']) {
     const metaTop = document.createElement('div');
@@ -456,7 +464,7 @@ function renderDetailsWithSettings(details, settings, container) {
     if (filteredKeys.includes(key) || rendered.has(key)) return;
     renderRow(container, key, value);
   });
-  renderExternalLinks(container, details, settings.autoRelatedIds);
+  renderExternalLinks(container, details, settings.autoRelatedIds, hardcoverAction);
 }
 
 export function showStatus(message, options = {}) {
@@ -692,3 +700,4 @@ async function setupFooterDrawers() {
 }
 
 setupFooterDrawers();
+setupHardcoverAccount();

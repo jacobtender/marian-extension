@@ -53,6 +53,71 @@
       margin-bottom: 6px;
     }
 
+    #hardcover-account {
+      padding: 8px;
+      margin: 0;
+      border-bottom: 1px solid #4d5b71;
+    }
+
+    .hardcover-account-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .hardcover-account-row [role=status]:empty {
+      display: none;
+    }
+
+    .hardcover-account-row [role=status]:empty + button {
+      margin-inline: auto;
+    }
+
+    .hardcover-account-row button {
+      flex-shrink: 0;
+      margin: 0;
+      font: inherit;
+    }
+
+    #footer .footer-content > #settings-content:not([inert]) {
+      max-height: 55vh;
+      overflow-y: auto;
+    }
+
+    :is(.hardcover-action, .hardcover-account) {
+      margin: 12px 0;
+      color: #cbd5e1;
+      line-height: 1.5;
+    }
+
+    .hardcover-action button.hardcover-import {
+      width: 100%;
+      border: none;
+      cursor: pointer;
+      color: white;
+      display: block;
+      padding: 8px;
+      background: #4f46c7;
+      border-radius: var(--border-radius);
+      font-size: 14px;
+      font-weight: bold;
+      text-align: center;
+      text-decoration: none;
+    }
+
+    .hardcover-action button.hardcover-import:enabled:hover {
+      background: #4338a8;
+    }
+
+    :is(.hardcover-action, .hardcover-account) button {
+      color: white;
+      padding: 6px;
+      background: #334155;
+      border: 1px solid #64748b;
+      border-radius: var(--border-radius);
+    }
+
     .external-links {
       margin-top: 12px;
       padding-top: 12px;
@@ -271,12 +336,8 @@
       margin-bottom: 12px;
     }
 
-    #refresh-button.refresh-disabled {
-      background-color: rgba(255, 255, 255, 0.05);
-      color: #cbd5e1;
-      cursor: not-allowed;
-    }
-
+    .hardcover-action button.hardcover-import:disabled,
+    #refresh-button.refresh-disabled,
     #refresh-button.refresh-unsupported {
       background-color: rgba(255, 255, 255, 0.05);
       color: #cbd5e1;
@@ -616,6 +677,12 @@
         </div>
       </div>
       <div id="settings-content" inert>
+        <section class="hardcover-account" id="hardcover-account">
+          <div class="hardcover-account-row">
+            <span role="status"></span>
+            <button type="button">Sign in with Hardcover</button>
+          </div>
+        </section>
         <div id="settings" class="settings-inner">
           <!-- settings get inserted here -->
         </div>
