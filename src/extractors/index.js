@@ -5,6 +5,7 @@ import { abeBooksScraper } from "./abebooks";
 import { amazonScraper } from "./amazon";
 import { anilistScraper } from "./anilist";
 import { animePlanetScraper } from "./animeplanet";
+import { appleBooksScraper } from "./appleBooks";
 import { archiveOfOurOwnScraper } from "./ao3";
 import { audibleScraper } from "./audible";
 import { barnesAndNobleScraper } from "./barnesnoble";
@@ -15,6 +16,7 @@ import { dnbdeScraper } from "./dnbde";
 import { fanFictionNetScraper } from "./fanfictionnet";
 import { goodreadsScraper } from "./goodreads";
 import { googleBooksScraper } from "./googlebooks";
+import { googlePlayScraper } from "./googlePlay";
 import { indieBookstoreScraper } from "./indiebookstore";
 import { inventaireScraper } from "./inventaire";
 import { isbnSearchScraper } from "./isbnsearch";
@@ -49,6 +51,7 @@ const extractors = [
   new amazonScraper(),
   new anilistScraper(),
   new animePlanetScraper(),
+  new appleBooksScraper(),
   new archiveOfOurOwnScraper(),
   new audibleScraper(),
   new barnesAndNobleScraper(),
@@ -59,6 +62,7 @@ const extractors = [
   new fanFictionNetScraper(),
   new goodreadsScraper(),
   new googleBooksScraper(),
+  new googlePlayScraper(),
   new indieBookstoreScraper(),
   new inventaireScraper(),
   new isbnSearchScraper(),

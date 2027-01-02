@@ -101,6 +101,9 @@
 		"https://api.audible.in/*",
 		"https://api.audible.com.mx/*",
 		"https://www.googleapis.com/books/*",
+		"https://books.apple.com/*",
+		"https://play.google.com/store/books/*",
+		"https://play.google.com/store/audiobooks/*",
 
 		"https://www.goodreads.com/*",
 		"https://hardcover.app/*",

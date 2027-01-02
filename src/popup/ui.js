@@ -1,4 +1,5 @@
 import { renderEditionList, stopComparison, updateComparison } from "./editionList.js";
+import { storeListing } from "../shared/bookStores.js";
 import { bookUrl, faviconUrl, relatedMappings } from "./bookLinks.js";
 import { publisherLink } from "./publisherLinks.js";
 import { getInstallSource } from "../shared/installSource.js";
@@ -81,7 +82,7 @@ function createSpan(parent, text, className, copyValue) {
   return span;
 }
 
-async function renderExternalLinks(container, details, autoRelatedIds, hardcoverAction) {
+async function renderExternalLinks(container, details, autoRelatedIds, hardcoverAction, storeUrl) {
   const section = document.createElement('section');
   section.className = 'external-links';
   const heading = document.createElement('h2');
@@ -106,6 +107,8 @@ async function renderExternalLinks(container, details, autoRelatedIds, hardcover
     return link;
   }
 
+  const listing = storeListing(storeUrl);
+  if (listing) addLink(listing.url, listing.store, 'Open on ' + listing.store);
   const isbn = details['ISBN-13']?.replaceAll('-', '');
   const validIsbn = /^97[89]\d{10}$/.test(isbn) && getISBN13CheckDigit(isbn) === isbn.at(-1);
   const search = validIsbn && addLink('https://hardcover.app/search?q=' + isbn, 'Hardcover', 'Search Hardcover by ISBN');
@@ -306,8 +309,8 @@ export async function renderDetails(details, tabId) {
   });
 }
 
-function renderDetailsWithSettings(details, settings, container) {
-  details = normalizeDetails(details, settings, false);
+function renderDetailsWithSettings({ storeUrl, ...raw }, settings, container) {
+  const details = normalizeDetails(raw, settings);
   console.log('[Extension] Rendering details:', details);
   console.log('[Extension] Rendering settings:', settings);
 
@@ -464,7 +467,7 @@ function renderDetailsWithSettings(details, settings, container) {
     if (filteredKeys.includes(key) || rendered.has(key)) return;
     renderRow(container, key, value);
   });
-  renderExternalLinks(container, details, settings.autoRelatedIds, hardcoverAction);
+  renderExternalLinks(container, details, settings.autoRelatedIds, hardcoverAction, storeUrl);
 }
 
 export function showStatus(message, options = {}) {

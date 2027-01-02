@@ -20,7 +20,7 @@ export function faviconUrl(url) {
   const { hostname } = new URL(url);
   if (hostname === 'hardcover.app') return 'icons/third-party/hardcover.svg';
   const host = hostname.startsWith('www.audible.') ? 'www.audible.com' : hostname;
-  const ext = ['www.goodreads.com', 'www.mangaupdates.com'].includes(host) ? 'png' : 'ico';
+  const ext = ['www.goodreads.com', 'www.mangaupdates.com', 'books.apple.com'].includes(host) ? 'png' : 'ico';
   return `icons/third-party/favicons/${host}.${ext}`;
 }
 
