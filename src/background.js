@@ -1,6 +1,6 @@
 import { isAllowedUrl } from "./extractors";
 import { getInstallSource } from "./shared/installSource.js";
-import { getCurrentTab } from "./popup/utils";
+import { editionEditPattern } from "./shared/goodreadsEditions.js";
 import { runtime, StorageBackedSet } from "./shared/utils"
 
 const activeSidebarWindows = new StorageBackedSet("active_sidebar_windows");
@@ -65,8 +65,11 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 
 chrome.tabs.onActivated.addListener(({ tabId }) => {
   chrome.tabs.get(tabId, (tab) => {
-    if (!tab?.url) return;
-    updateIcon(tabId, isAllowedUrl(tab.url));
+    if (!tab?.active) return;
+    if (tab.url) updateIcon(tabId, isAllowedUrl(tab.url));
+    if (hasActiveSidebar(tab.windowId)) {
+      safeRuntimeSend({ type: "TAB_URL_CHANGED", url: tab.url || "", windowId: tab.windowId });
+    }
   });
 });
 
@@ -205,17 +208,10 @@ chrome.commands.onCommand.addListener((command, tab) => {
 
 // when tab URL changes in the current active tab
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  if (tab.active && changeInfo.url && hasActiveSidebar(tab.windowId)) {
-    safeRuntimeSend({ type: "TAB_URL_CHANGED", url: changeInfo.url, windowId: tab.windowId });
+  const editorLoaded = changeInfo.status === "complete" && editionEditPattern.test(tab.url);
+  if (tab.active && (changeInfo.url || editorLoaded) && hasActiveSidebar(tab.windowId)) {
+    safeRuntimeSend({ type: "TAB_URL_CHANGED", url: tab.url, windowId: tab.windowId });
   }
-});
-
-// when the active tab changes
-chrome.tabs.onActivated.addListener(() => {
-  getCurrentTab().then((tab) => {
-    if (!tab || !hasActiveSidebar(tab.windowId)) return;
-    safeRuntimeSend({ type: "TAB_URL_CHANGED", url: tab.url || "", windowId: tab.windowId });
-  });
 });
 
 // Listen for messages from the content script.

@@ -1,5 +1,6 @@
 import { getExtractor } from "../extractors/index.js";
 import { showStatus } from "./ui.js";
+import { editionsPattern, editionsUrl } from "../shared/goodreadsEditions.js";
 
 function buildIssueUrl(tabUrl) {
   const domain = new URL(tabUrl).hostname.replace(/^www\./, '');
@@ -33,6 +34,9 @@ function buildIssueUrl(tabUrl) {
   * @returns {Promise<{tab: any, details: Record<string,any>}>}
   */
 export async function tryGetDetails(tab, retries = 8, delay = 300) {
+  if (editionsPattern.test(tab?.url) && editionsUrl(tab.url) !== tab.url) {
+    await chrome.tabs.update(tab.id, { url: editionsUrl(tab.url) });
+  }
   let hasReloaded = false;
   let hasInjected = false;
 
@@ -193,7 +197,7 @@ function waitForTabToComplete(tabId) {
         return;
       }
 
-      if (tab.status === 'complete') {
+      if (tab.status === 'complete' && !tab.pendingUrl) {
         chrome.tabs.onUpdated.removeListener(listener);
         resolve(tab);
       }
