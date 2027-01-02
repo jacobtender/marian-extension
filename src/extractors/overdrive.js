@@ -5,7 +5,7 @@ import { overdriveFormats } from '../shared/overdriveFormats.js';
 class overdriveScraper extends Extractor {
   get _name() { return "Overdrive Extractor"; }
   _sitePatterns = [
-    /https:\/\/(?:www\.)?overdrive\.com\/media\/(\d+)\/.+/,
+    /^https:\/\/(?:www\.)?overdrive\.com\/media\/(\d+)(?:[/?#]|$)/,
   ];
   needsReload = false;
 
