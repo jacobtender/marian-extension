@@ -117,6 +117,42 @@
       color: #9CA3AF;
     }
 
+    .edition-ids {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      font-variant-numeric: tabular-nums;
+      text-align: left;
+    }
+
+    .edition-ids :is(th, td) {
+      padding: 5px 4px;
+      border-bottom: 1px solid #374151;
+    }
+
+    .edition-ids :is(th, td):last-child {
+      text-align: right;
+      color: #cbd5e1;
+    }
+
+    .edition-ids small {
+      display: block;
+      margin-top: 3px;
+      color: #cbd5e1;
+      overflow-wrap: anywhere;
+    }
+
+    .unmapped-editions summary {
+      cursor: pointer;
+      padding: 12px 4px;
+      font-weight: bold;
+    }
+
+    .edition-ids .matched {
+      font-weight: bold;
+      color: #facc15;
+    }
+
     .value:hover {
       text-decoration: underline;
     }

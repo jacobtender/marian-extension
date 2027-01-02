@@ -1,14 +1,24 @@
 import { Extractor } from './AbstractExtractor.js';
 import { getCoverData, addContributor, cleanText, normalizeReadingFormat, collectObject, getFormattedText } from '../shared/utils.js';
+import { editionsPattern, editionsUrl, readEditions } from '../shared/goodreadsEditions.js';
 
 class goodreadsScraper extends Extractor {
   get _name() { return "GoodReads Extractor"; }
   needsReload = false;
   _sitePatterns = [
+    editionsPattern,
     /https:\/\/www\.goodreads\.[a-z.]+\/(?:\w+\/)?book\/show\/\d+(-[a-zA-Z0-9-]+)?/,
   ];
 
+  normalizeUrl(url) {
+    return editionsPattern.test(url) ? editionsUrl(url).split("#")[0] : super.normalizeUrl(url);
+  }
+
   async getDetails() {
+    if (editionsPattern.test(location.href)) {
+      return { goodreadsEditions: readEditions(document) };
+    }
+
     const imgEl = document.querySelector('.BookCover__image img');
     const imgUrl = imgEl?.src;
     const coverData = !imgUrl || imgUrl.includes("no-cover.png") ? null : getCoverData(imgUrl);

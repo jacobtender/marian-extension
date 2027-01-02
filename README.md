@@ -10,6 +10,12 @@ Marian the Librarian helps [Hardcover.app](https://hardcover.app/join?referrer_i
 
 On a supported book page, press **Control+Shift+M** on macOS or **Alt+Shift+M** on Windows and Linux to open the sidebar. Press it again to close Marian. To change the shortcut, find **Toggle the Marian sidebar** in your browser’s extension shortcuts settings (`brave://extensions/shortcuts` in Brave).
 
+### Compare Goodreads editions
+
+Open Marian on a Goodreads work’s [editions page](https://www.goodreads.com/work/editions/3060926-pride-and-prejudice). Marian sets `per_page=100&expanded=true` and lists each book ID with its format, language, and rating count, highest first. A dash means the count was unavailable. Click any ID to copy it.
+
+Keep the sidebar open and visit an existing Hardcover edition’s edit page in the same window. IDs listed under **External Mappings** for Goodreads appear in **bold yellow** at the top. Expand **Unmapped editions** to see the rest. The highlights update when you switch editions or change saved mappings. Marian only reads the mappings.
+
 ### Supported Sites
 Book pages on these sites are currently supported by Marian. To request support for another site, [create an issue](https://github.com/jacobtender/marian-extension/issues/new?template=site-support-request.md) or submit a pull request.
 
