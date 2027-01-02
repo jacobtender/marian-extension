@@ -1,3 +1,4 @@
+import { renderEditionList, stopComparison, updateComparison } from "./editionList.js";
 import { bookUrl, faviconUrl, relatedMappings } from "./bookLinks.js";
 import { publisherLink } from "./publisherLinks.js";
 import { getInstallSource } from "../shared/installSource.js";
@@ -77,6 +78,7 @@ function createSpan(parent, text, className, copyValue) {
   span.addEventListener('click', () => copyToClipboard(copyValue || text, parent));
 
   parent.appendChild(span);
+  return span;
 }
 
 async function renderExternalLinks(container, details, autoRelatedIds, hardcoverAction) {
@@ -229,6 +231,12 @@ export async function renderDetails(details, tabId) {
   const settings = await settingsManager.get();
   const container = detailsBox();
   if (!container) return;
+
+  stopComparison();
+  if (details.goodreadsEditions) {
+    renderEditionList(container, details.goodreadsEditions, createSpan);
+    return;
+  }
 
   const { amazonOptions, formatOptions = [], ...shared } = details;
   const options = amazonOptions || formatOptions;
@@ -562,6 +570,8 @@ export function updateRefreshButtonForUrl(url) {
   const statusEl = statusBox();
   if (!btn) return;
 
+  const comparing = updateComparison(url);
+
   const allowed = isAllowedUrl(url);
   const norm = normalizeUrl(url);
   const alreadyFetched = norm === getLastFetchedUrl();
@@ -576,7 +586,10 @@ export function updateRefreshButtonForUrl(url) {
   // reset classes
   btn.classList.remove('refresh-enabled', 'refresh-disabled', 'refresh-unsupported');
 
-  if (!allowed) {
+  if (comparing) {
+    btn.classList.add('refresh-disabled');
+    btn.textContent = 'Comparing Goodreads IDs';
+  } else if (!allowed) {
     btn.classList.add('refresh-unsupported');
     btn.textContent = 'This page is not supported';
   } else if (alreadyFetched) {

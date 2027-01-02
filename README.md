@@ -16,6 +16,12 @@ When you check out a book, Marian checks its ISBN on Hardcover. Matches appear a
 
 After a confirmed miss, choose **Add to Hardcover** to import the selected edition. If prompted to sign in, Marian checks the edition again after authorization. Click **Add to Hardcover** again to submit. Marian prefers an ISBN when available and also supports Amazon ASINs, regional Audible ASINs, Goodreads IDs, Open Library edition IDs, and Google Books IDs. Marian checks queued imports automatically. Newly created editions open in a new tab and remain available under **External links**.
 
+### Compare Goodreads editions
+
+Open Marian on a Goodreads work’s [editions page](https://www.goodreads.com/work/editions/3060926-pride-and-prejudice). Marian sets `per_page=100&expanded=true` and lists each book ID with its format, language, and rating count, highest first. A dash means the count was unavailable. Click any ID to copy it.
+
+Keep the sidebar open and visit an existing Hardcover edition’s edit page in the same window. IDs listed under **External Mappings** for Goodreads appear in **bold yellow** at the top. Expand **Unmapped editions** to see the rest. The highlights update when you switch editions or change saved mappings. Marian only reads the mappings.
+
 ### Supported Sites
 Book pages on these sites are currently supported by Marian. To request support for another site, [create an issue](https://github.com/jacobtender/marian-extension/issues/new?template=site-support-request.md) or submit a pull request.
 

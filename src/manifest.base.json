@@ -9,7 +9,6 @@
 	},
 	"homepage_url": "https://hardcover.app/join?referrer_id=8753",
 	"host_permissions": [
-		"https://hardcover.app/*",
 		"https://api.hardcover.app/*",
 		"https://www.amazon.com/*",
 		"https://www.amazon.co.uk/*",
@@ -104,6 +103,7 @@
 		"https://www.googleapis.com/books/*",
 
 		"https://www.goodreads.com/*",
+		"https://hardcover.app/*",
 		"https://app.thestorygraph.com/*",
 		"https://beta.thestorygraph.com/*",
 		"https://isbnsearch.org/*",
